@@ -21,12 +21,20 @@ var TABLES = {
   vendors:      { tab: 'Vendors',      cols: ['id','name','contact','phone','email','lead_days','notes','created_at'] },
   items:        { tab: 'Items',        cols: ['id','sku','name','category','type','unit','vendor_id','unit_cost','sell_price','reorder_level','reorder_qty','active','created_at','details'] },
   bom:          { tab: 'BOM',          cols: ['id','finished_item_id','material_item_id','qty_per_unit','created_at'] },
-  transactions: { tab: 'Transactions', cols: ['id','tx_date','type','item_id','location_id','to_location_id','qty','unit_price','unit_cost','discount','party','ref','reason','notes','batch_id','created_by','created_at','item_name','against','cancelled'] }
+  transactions: { tab: 'Transactions', cols: ['id','tx_date','type','item_id','location_id','to_location_id','qty','unit_price','unit_cost','discount','party','ref','reason','notes','batch_id','created_by','created_at','item_name','against','cancelled'] },
+  // Solar quotation rates (Admin uploads the Master Sheet CSV in the app: Setup → Quotation rates). No id column.
+  qmaster:      { tab: 'Quote Master', cols: ['kw','size','panel_type','category','description','qty','rate','gst'] },
+  quotes:       { tab: 'Quotations',   cols: ['id','ref','q_date','bom','bom_ref','customer','phone','address','panel_type','panel_kw','structure_kw','inverter_kw','total','lines','notes','status','approved_by','created_by','created_at','cancelled'] }
 };
 // Sheet header text for a column when it differs from the column key (matched case-insensitively).
 // Columns are found by their header, so columns can be inserted or moved in the Sheet without breaking anything.
-var HEADER_NAMES = { items: { details: 'Item Details' } };
-var NUM_COLS = ['id','lead_days','vendor_id','unit_cost','sell_price','reorder_level','reorder_qty','finished_item_id','material_item_id','qty_per_unit','item_id','location_id','to_location_id','qty','unit_price','discount'];
+// A list = several accepted header texts; the first one is used when the app writes the header.
+var HEADER_NAMES = {
+  items: { details: 'Item Details' },
+  qmaster: { kw: 'Value KW', size: 'System Size', panel_type: 'Panel Type', category: 'Category', description: 'Item Description',
+             qty: 'Quantity', rate: ['Rate Without GST', 'New Rate Without GST'], gst: 'GST %' }
+};
+var NUM_COLS = ['id','kw','rate','panel_kw','structure_kw','inverter_kw','total','lead_days','vendor_id','unit_cost','sell_price','reorder_level','reorder_qty','finished_item_id','material_item_id','qty_per_unit','item_id','location_id','to_location_id','qty','unit_price','discount'];
 var BOOL_COLS = ['active'];
 var UNIQUE = { items: 'sku', locations: 'name', vendors: 'name' };
 var TX_TYPES = ['purchase','po','dc','bom','cut','sret','pret','sale','adjustment','transfer','production','consume'];
@@ -73,6 +81,7 @@ function api(req) {
       case 'report': writeReport_(req.rows || []); return true;
       case 'company': writeCompany_(req.values || {}); return true;
       case 'cancel': return cancel_(req.ids || [], req.note || '');
+      case 'qmaster': return writeQMaster_(req.rows || []);
       default: throw new Error('Unknown operation');
     }
   } finally {
@@ -120,6 +129,7 @@ function authorize_(req) {
     return;
   }
   if (req.op === 'cancel' && CURRENT_ROLE === 'manager') return;   // cancel_ allows a manager only DCs / cutting
+  if ((req.op === 'insert' || req.op === 'update') && req.table === 'quotes' && CURRENT_ROLE === 'manager') return;   // Admin + Manager make, revise, approve quotations
   // Manager may add the cut-piece items that a Cutting entry creates
   if (req.op === 'insert' && req.table === 'items' && CURRENT_ROLE === 'manager' &&
       [].concat(req.rows || []).every(function (r) { return r && r.category === 'Cut pieces'; })) return;
@@ -225,7 +235,9 @@ function cleanupTokens_() {
 function load_() {
   ensureSetup_();
   var data = {};
-  Object.keys(TABLES).forEach(function (t) { data[t] = readTable_(t).rows; });
+  Object.keys(TABLES).forEach(function (t) {
+    data[t] = (CURRENT_ROLE === 'staff' && (t === 'qmaster' || t === 'quotes')) ? [] : readTable_(t).rows;   // rates: Admin + Manager only
+  });
   return {
     user: CURRENT_USER || Session.getActiveUser().getEmail() || 'Signed in',
     settings: { BUSINESS_NAME: getSetting_('Business name'), CURRENCY: getSetting_('Currency'), COMPANY: readCompany_() },
@@ -321,15 +333,16 @@ function sheet_(t) {
   return ss_().getSheetByName(TABLES[t].tab);
 }
 
-function headerName_(t, c) { return (HEADER_NAMES[t] || {})[c] || c; }
+function headerNames_(t, c) { var h = (HEADER_NAMES[t] || {})[c]; return [].concat(h || [], c); }
+function headerName_(t, c) { return headerNames_(t, c)[0]; }
 
 // Column key → sheet column number (1-based), found by header text. Columns missing from the Sheet are left out.
 function colMap_(sh, t) {
   var width = Math.max(sh.getLastColumn(), 1), map = {};
   var hdr = sh.getRange(1, 1, 1, width).getValues()[0].map(function (h) { return String(h).trim().toLowerCase(); });
   TABLES[t].cols.forEach(function (c) {
-    var k = hdr.indexOf(c.toLowerCase());
-    if (k < 0) k = hdr.indexOf(headerName_(t, c).toLowerCase());
+    var names = headerNames_(t, c), k = -1;
+    for (var n = 0; n < names.length && k < 0; n++) k = hdr.indexOf(String(names[n]).toLowerCase());
     if (k >= 0) map[c] = k + 1;
   });
   return map;
@@ -355,7 +368,7 @@ function readTable_(t) {
       if (v !== null) empty = false;
       o[name] = v;
     }
-    if (empty || o.id == null) continue;
+    if (empty || (cols.indexOf('id') >= 0 && o.id == null)) continue;
     out.rows.push(o); out.rowNums.push(r + 2);
   }
   return out;
@@ -425,6 +438,12 @@ function validate_(t, r, ctx) {
     if (ctx.bom.some(function (x) { return x.id !== r.id && x.finished_item_id === r.finished_item_id && x.material_item_id === r.material_item_id; }))
       throw new Error('That BOM line already exists.');
   }
+  if (t === 'quotes') {
+    if (!r.customer) throw new Error('Customer name is required.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(r.q_date || '')) throw new Error('Date must be YYYY-MM-DD.');
+    if (String(r.lines || '').length > 49000) throw new Error('Too many lines in one quotation.');
+    if (['Draft', 'Approved'].indexOf(r.status || 'Draft') < 0) throw new Error('Unknown quotation status.');
+  }
   if (t === 'transactions') {
     if (TX_TYPES.indexOf(r.type) < 0) throw new Error('Unknown entry type.');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(r.tx_date || '')) throw new Error('Date must be YYYY-MM-DD.');
@@ -466,11 +485,17 @@ function insert_(t, rows) {
     r.id = nextId++; r.created_at = now;
     if (t === 'items') { if (!r.type) r.type = 'Product'; if (!r.unit) r.unit = 'Pcs'; if (r.active == null) r.active = true; }
     if (t === 'transactions') { r.created_by = user; if (r.discount == null) r.discount = 0; }
+    if (t === 'quotes') { r.created_by = user; r.cancelled = null; r.status = 'Draft'; r.approved_by = null; }
     validate_(t, r, ctx);
     ctx[t].push(r);
     return r;
   });
   if (t === 'transactions') assignDocNumbers_(recs, tbl.rows);
+  if (t === 'quotes') {   // QT-0001, QT-0002…
+    var maxQ = 0;
+    tbl.rows.forEach(function (x) { var m = String(x.ref || '').match(/^QT-(\d+)$/i); if (m) maxQ = Math.max(maxQ, Number(m[1])); });
+    recs.forEach(function (r) { r.ref = 'QT-' + ('0000' + (++maxQ)).slice(-4); });
+  }
   writeRows_(tbl.sh, t, recs, tbl.sh.getLastRow() + 1);
   return recs;
 }
@@ -557,4 +582,21 @@ function writeReport_(rows) {
   rng.setValues(rows);
   sh.getRange(1, 1, 1, w).setFontWeight('bold').setBackground('#1f3a5f').setFontColor('#ffffff');
   sh.setFrozenRows(1);
+}
+
+// Replaces the Quote Master tab with the rates the Admin uploaded (Master Sheet CSV).
+function writeQMaster_(rows) {
+  if (!rows.length) throw new Error('No rate rows to save.');
+  var cols = TABLES.qmaster.cols, sh = sheet_('qmaster');
+  var vals = rows.map(function (r) {
+    return cols.map(function (c) { var v = r[c]; return v === undefined || v === null ? '' : v; });
+  });
+  sh.clearContents();
+  sh.getRange(1, 1, 1, cols.length).setValues([cols.map(function (c) { return headerName_('qmaster', c); })])
+    .setFontWeight('bold').setBackground('#1f3a5f').setFontColor('#ffffff');
+  sh.setFrozenRows(1);
+  var rng = sh.getRange(2, 1, vals.length, cols.length);
+  rng.setNumberFormats(vals.map(function () { return cols.map(function (c) { return c === 'gst' ? '0%' : NUM_COLS.indexOf(c) >= 0 ? '0.###' : '@'; }); }));
+  rng.setValues(vals);
+  return vals.length;
 }
