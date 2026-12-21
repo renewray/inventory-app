@@ -935,7 +935,15 @@ function qmasterCard(){ if(!QUOTES_ON) return ""; const R=qm(), types=qTypes(), 
     <p class="muted">${R.length?`<b>${R.length}</b> rate rows · panel types: ${types.map(esc).join(", ")} · sizes ${fmtN(sizes[0])}–${fmtN(sizes[sizes.length-1])} kW`:"No rates yet."}
     Upload the Solar Quotation <b>Master Sheet</b> as CSV (Google Sheets: File → Download → CSV). Columns used: Value KW, System Size, Panel Type, Category, Item Description, Quantity, Rate Without GST (or New Rate Without GST), GST %. Uploading replaces all rates.
     To link a Master Sheet line to an inventory item, give the item the same name as the Item Description (or the description its SKU).</p>
-    <label class="b2 sm filebtn">⬆ Upload Master Sheet CSV<input type="file" accept=".csv,text/csv" onchange="qmasterUpload(this)" hidden></label></div>`; }
+    <div class="row" style="gap:8px"><button type="button" class="b2 sm" onclick="qmasterDownload()">⬇ Download ${R.length?"current rates":"template"} (CSV)</button>
+    <label class="b2 sm filebtn">⬆ Upload rates CSV<input type="file" accept=".csv,text/csv" onchange="qmasterUpload(this)" hidden></label></div>
+    <p class="muted" style="margin:6px 0 0">To change rates: download the current rates, edit them in Excel / Google Sheets, save as CSV and upload it here.</p></div>`; }
+// current Quote Master as CSV (same columns the upload reads) — edit and upload back
+function qmasterDownload(){ const R=qm(); const head=["Value KW","System Size","Panel Type","Category","Item Description","Quantity","Rate Without GST","GST %"];
+  const rows=R.length ? R.map(r=>[r.kw,r.kw+"kW",r.pt,r.cat,r.desc,r.qty,r.rate,gstPct(r.gst)+"%"])
+    : [[5,"5kW","Non-DCR","PANELS","Non-DCR Solar Panel 615W",8,10476.19,"5%"],[5,"5kW","Non-DCR","STRUCTURE","Pre-GI Mounting Structure",1,35500,"0%"],[5,"5kW","Non-DCR","CIVIL","Civil Work (Lump Sum)",1,1800,"0%"]];
+  download(R.length?`Quote-Master-rates-${today()}.csv`:"Quote-Master-template.csv", csv([head].concat(rows)));
+  toast(R.length?`${R.length} current rates downloaded — edit, save as CSV and upload to update`:"Template downloaded — fill your rates and upload"); }
 async function qmasterUpload(inp){ const file=inp.files&&inp.files[0]; inp.value=""; if(!file) return;
   if(!/\.csv$/i.test(file.name)) return toast("Please upload a .csv file",1);
   const rows=parseCsv(await file.text()).filter(r=>r.some(c=>String(c).trim())); if(rows.length<2) return toast("The CSV has no rows",1);
