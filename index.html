@@ -68,7 +68,12 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .tg.g{background:#c6f6d5;color:#22543d}.tg.o{background:#feebc8;color:#7b341e}.tg.r{background:#fed7d7;color:#9b2c2c}.tg.b{background:#bee3f8;color:#2a4365}.tg.gr{background:#edf2f7;color:#718096}
 tr.newreq td{background:#fff5f5} tr.newreq td:first-child{box-shadow:inset 3px 0 0 #e53e3e}
 .idet{font-size:12.5px;color:#2d3748;background:#f7fafc;border-left:3px solid #6b46c1;padding:4px 8px;margin:4px 0 2px;border-radius:4px;white-space:pre-line;font-weight:normal} tr.skip td{opacity:.55} tr.cxl td{color:#a0aec0;background:#fcfcfd} tr.cxl td b{text-decoration:line-through} .cxlnote{font-size:11.5px;color:#c05621!important;white-space:normal} tr.sel td{background:#f7fafc} tr.detail>td{background:#f7fafc;padding:8px}
-input.qin{width:90px;text-align:right;padding:6px 8px}
+input.qin{width:90px;text-align:right;padding:6px 8px} input.qin.sm{width:64px} input.qd{width:100%;min-width:200px;padding:6px 8px}
+.sysbox{background:#faf5ff;border:1px solid #d6bcfa;border-radius:8px;padding:8px 10px} .sysrow{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin-top:6px}
+.sysrow label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:#4a5568}
+tr.qcat td{background:#edf2f7;font-weight:700;font-size:12px;letter-spacing:.03em;color:#2d3748;padding:5px 8px} tr.qmiss td{background:#fff5f5}
+.qadd{margin:10px 0;padding:8px 10px;border:1px dashed var(--line);border-radius:8px} .qadd .lq{flex:0 1 110px} .qadd .lq input{width:100%} table.qtab input.qin{width:110px} table.qtab input.qin.sm{width:64px}
+.qsum{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:flex-end;margin:10px 0;font-size:14px} .qsum div{display:flex;gap:8px;align-items:baseline} .qsum span{color:var(--muted)} .qsum .gt b{font-size:18px;color:var(--navy)}
 .csvbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px;padding:8px 10px;border:1px dashed var(--line);border-radius:8px;background:#fafbfc}
 .filebtn{background:#fff;color:var(--navy);border:1px solid #cbd2dc;padding:5px 10px;border-radius:7px;font-size:12.5px;cursor:pointer;display:inline-flex;align-items:center;margin:0}
 input.rmk{display:block;width:100%;max-width:340px;margin-top:5px;padding:5px 8px;font-size:12.5px}
@@ -195,10 +200,11 @@ const Local = {
   load(){ try{ const d=JSON.parse(localStorage.getItem(this.key)); if(d) return d; }catch(e){} const d=seedDemo(); this.save(d); return d; },
   save(d){ try{ localStorage.setItem(this.key, JSON.stringify(d)); }catch(e){} },
   data:null,
-  async init(){ this.data=this.load(); },
+  async init(){ this.data=this.load(); this.data.qmaster=this.data.qmaster||[]; this.data.quotes=this.data.quotes||[]; },
   async all(t){ return JSON.parse(JSON.stringify(this.data[t])); },
   nextId(t){ return this.data[t].reduce((m,r)=>Math.max(m,r.id),0)+1; },
-  async insert(t, rows){ rows=[].concat(rows); const out=[]; if(t==="transactions") assignDocNumbers(rows, this.data.transactions); for(const r of rows){ const rec={...r,id:this.nextId(t),created_at:new Date().toISOString()}; if(t==="transactions") rec.created_by=rec.created_by||"demo"; this.check(t,rec); this.data[t].push(rec); out.push(rec);} this.save(this.data); return out; },
+  async insert(t, rows){ rows=[].concat(rows); const out=[]; if(t==="transactions") assignDocNumbers(rows, this.data.transactions); for(const r of rows){ const rec={...r,id:this.nextId(t),created_at:new Date().toISOString()}; if(t==="transactions") rec.created_by=rec.created_by||"demo";
+    if(t==="quotes"){ rec.created_by="demo"; rec.ref="QT-"+String(this.data.quotes.reduce((m,x)=>{ const k=String(x.ref||"").match(/^QT-(\d+)$/); return k?Math.max(m,+k[1]):m; },0)+1).padStart(4,"0"); } this.check(t,rec); this.data[t].push(rec); out.push(rec);} this.save(this.data); return out; },
   async update(t,id,patch){ const r=this.data[t].find(x=>x.id===id); const nr={...r,...patch}; this.check(t,nr,id); Object.assign(r,patch); this.save(this.data); },
   async remove(t,ids){ ids=[].concat(ids); if(t==="items"&&this.data.transactions.some(x=>ids.includes(x.item_id))) throw new Error("This item has transactions — it can't be deleted. Mark it inactive instead.");
     if(t==="locations"&&this.data.transactions.some(x=>ids.includes(x.location_id)||ids.includes(x.to_location_id))) throw new Error("This location has transactions — it can't be deleted.");
@@ -256,7 +262,8 @@ const DB = IS_GAS ? Gas : IS_API ? Api : LIVE ? Remote : Local;
 
 // ---------------- state
 const S = { company:(()=>{ try{ return JSON.parse(localStorage.getItem("invtracker_company"))||null; }catch(e){ return null; } })(), tab:"dash", user:null, d:{locations:[],vendors:[],items:[],bom:[],transactions:[]}, year:new Date().getFullYear(), loc:null, entryType:"dc", hdr:{}, lines:{} };
-async function reload(){ if(DB.loadAll){ const d=await DB.loadAll(); TABLES.forEach(t=>S.d[t]=d[t]||[]); } else { const res=await Promise.all(TABLES.map(t=>DB.all(t))); TABLES.forEach((t,i)=>S.d[t]=res[i]); }
+async function reload(){ if(DB.loadAll){ const d=await DB.loadAll(); TABLES.forEach(t=>S.d[t]=d[t]||[]); S.d.qmaster=d.qmaster||[]; S.d.quotes=d.quotes||[]; } else { const res=await Promise.all(TABLES.map(t=>DB.all(t))); TABLES.forEach((t,i)=>S.d[t]=res[i]);
+    S.d.qmaster=DB===Local?(Local.data.qmaster||[]):[]; S.d.quotes=DB===Local?JSON.parse(JSON.stringify(Local.data.quotes||[])):[]; }
   // cancelled entries stay visible (lists, history, PDF) but never count for stock, pending BOMs or reports
   S.d.allTx=S.d.transactions; S.d.transactions=S.d.allTx.filter(t=>!t.cancelled); compute(); }
 
@@ -292,9 +299,9 @@ function itemOptions(sel, filter){ return activeItems().filter(filter||(()=>true
 function locOptions(sel, blank){ return (blank?`<option value="">${blank}</option>`:"")+S.d.locations.map(l=>`<option value="${l.id}" ${l.id==sel?"selected":""}>${esc(l.name)}</option>`).join(""); }
 
 // ---------------- shell
-const TABS_ALL=[["dash","Dashboard"],["entry","+ New Entry"],["items","Items"],["locs","Stock by Location"],["reports","Reports"],["hist","History"],["setup","Setup"]];
-const visibleTabs = () => TABS_ALL.filter(([k])=>k!=="setup"||isAdmin());
-const NAV_IC={dash:"▦",entry:"＋",items:"☰",locs:"⌂",reports:"▤",hist:"↺",setup:"⚙"};
+const TABS_ALL=[["dash","Dashboard"],["entry","+ New Entry"],["quote","Quotation"],["items","Items"],["locs","Stock by Location"],["reports","Reports"],["hist","History"],["setup","Setup"]];
+const visibleTabs = () => TABS_ALL.filter(([k])=>(k!=="setup"||isAdmin())&&(k!=="quote"||canQuote()));
+const NAV_IC={quote:"₹",dash:"▦",entry:"＋",items:"☰",locs:"⌂",reports:"▤",hist:"↺",setup:"⚙"};
 const ENTRY_GROUPS=[["Sales / site",["bom","dc","sret"]],["Buying",["po","purchase","pret"]],["Stock",["cut","transfer","adjustment","production"]]];
 function sideNav(){ const open = S.navEntry!==false; const allowed=new Set(entryTabs());
   const item=(k,l)=>`<button class="${S.tab===k?"on":""}" onclick="navGo('${k}')"><span class="ic">${NAV_IC[k]||""}</span>${l}</button>`;
@@ -310,7 +317,7 @@ function shell(inner){
   return `<header>${S.user||MODE==="demo"?`<button class="menubtn" onclick="S.navOpen=true;render()" aria-label="Open menu">☰ Menu</button>`:""}<h1>${esc(CFG.BUSINESS_NAME||"Inventory")} · Inventory</h1>${S.user?`<span class="who">${esc(S.user)}${MODE==="gsheet-api"&&S.role?` · ${roleLabel(S.role)}`:""}</span>`:""}${IS_API||IS_GAS||LIVE?`<button onclick="refreshNow(true)" title="Load the latest entries">⟳ Refresh</button>`:""}${LIVE||IS_API?`<button onclick="logout()">Sign out</button>`:""}</header>
   <div class="layout">${sideNav()}<main>${MODE!=="demo"?"":`<div class="banner"><b>Demo mode</b> — sample data, saved only in this browser. Add your Supabase details in <code>config.js</code> (Supabase) or use the Google Sheet version to share live data with your team. <button class="lnk" onclick="resetDemo()">Reset demo data</button></div>`}${inner}</main></div>`;
 }
-function go(tab){ if(tab==="setup"&&!isAdmin()) tab="dash"; S.tab=tab; render(); window.scrollTo(0,0); refreshNow(); }
+function go(tab){ if((tab==="setup"&&!isAdmin())||(tab==="quote"&&!canQuote())) tab="dash"; S.tab=tab; render(); window.scrollTo(0,0); refreshNow(); }
 // Keep stock current: other users / devices add entries too. Reload quietly on tab change, when the app comes back to the screen, and every minute.
 let _refreshing=null, _lastLoad=0;
 function typing(){ const a=document.activeElement; return a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) && a.closest("#app"); }
@@ -327,7 +334,7 @@ setInterval(()=>{ if(document.visibilityState==="visible") refreshNow(); },60000
 // Save/Add buttons: keep focus where it is on press, so the page doesn't jump (and swallow the click) when an input loses focus
 document.addEventListener("mousedown",e=>{ if(e.target.closest && e.target.closest(".savebar button,.addbtn")) e.preventDefault(); },true);
 document.addEventListener("focusout",()=>setTimeout(()=>{ if(S._stale && !typing()){ S._stale=false; render(); } },300));
-function render(){ const v={dash:vDash,entry:vEntry,items:vItems,locs:vLocs,reports:vReports,hist:vHist,setup:vSetup}[S.tab]; $("#app").innerHTML=shell(v()); after[S.tab]&&after[S.tab](); }
+function render(){ const v={quote:vQuote,dash:vDash,entry:vEntry,items:vItems,locs:vLocs,reports:vReports,hist:vHist,setup:vSetup}[S.tab]; $("#app").innerHTML=shell(v()); after[S.tab]&&after[S.tab](); }
 const after={};
 
 // ---------------- dashboard
@@ -485,6 +492,7 @@ function vMulti(t){
     ${groups.length?`<div class="hint" style="margin:0 0 12px"><label style="display:flex;flex-direction:column;gap:6px;font-weight:600">Copy items from a ${M.srcLbl} (optional)
       <select onchange="mFromDoc('${t}',this.value)"><option value="">— choose —</option>${groups.map(g=>`<option value="${esc(g.key)}">${esc((g.ref||"No no.")+" · "+(g.party||"")+" · "+fmtD(g.date)+" · "+g.lines.length+" items")}</option>`).join("")}</select></label></div>`:""}
     <form class="form" id="mh" oninput="mHdrInput('${t}',event)" onchange="mHdrInput('${t}',event)" onsubmit="event.preventDefault()">
+      ${t==="bom"?bomSysBox(H):""}
       <label>${C.wh}<select name="location_id">${locOptions(H.location_id)}</select></label>
       <label>${C.party}<input name="party" list="mparties" value="${esc(H.party)}" placeholder="${C.partyPh}" autocomplete="off"><datalist id="mparties">${parties.map(x=>`<option value="${esc(x)}">`).join("")}</datalist></label>
       <label>${C.ref}${C.auto?`<input value="${esc(nextDocRef(t))}" readonly tabindex="-1" style="background:#f7f9fc;color:#4a5568" title="Assigned automatically when you save">`:`<input name="ref" value="${esc(H.ref)}" placeholder="${C.refPh||""}">`}</label>
@@ -496,12 +504,13 @@ function vMulti(t){
       <label class="wide">Remarks<input name="notes" value="${esc(H.notes)}" placeholder="${C.notes}"></label>
     </form>
     <hr style="border:0;border-top:1px solid var(--line);margin:14px 0">
+    ${t==="dc"&&QUOTES_ON&&!fromBom?`<div class="hint" style="border-color:#f6ad55;background:#fffaf0">Delivery Challan is made only from an <b>approved quotation</b>. Choose <b>Create DC</b> in the list above (or on the Quotation page).</div>`:`
     <form class="addline" id="ml" onsubmit="mAdd(event,'${t}')">
       <label class="li">Item<input name="item" list="mitems" placeholder="${canAddNew?"Type item name or SKU — or a new item name":"Type item name or SKU"}" autocomplete="off" required oninput="mItemPicked('${t}',this)"><datalist id="mitems">${activeItems().map(i=>`<option value="${esc(itemLabel(i))}">`).join("")}</datalist></label>
       <label class="lq">Qty<input name="qty" type="number" inputmode="decimal" step="any" min="0.001" required></label>
       ${R?`<label class="lq">Rate (${CUR})<input name="rate" type="number" inputmode="decimal" step="any" min="0"></label>`:""}
       <button class="b addbtn">+ Add</button>
-    </form>
+    </form>`}
     <div id="mhint" class="muted" style="min-height:16px;margin:6px 0 8px">${canAddNew?"Item not in the list? Type its name and press + Add — it is saved as a <b>NEW item request</b>.":""}</div>
     ${t==="bom"?`<div class="csvbar"><span class="muted">Many items? Add them from a CSV:</span><button type="button" class="b2 sm" onclick="bomTemplate()">⬇ Download CSV template</button>
       <label class="b2 sm filebtn">⬆ Upload items CSV<input type="file" accept=".csv,text/csv" onchange="bomUpload(this)" hidden></label>
@@ -526,15 +535,20 @@ function bomDocs(){
   const tx=S.d.transactions, docs={}, issued={};
   tx.filter(x=>x.type==="dc"&&x.against).forEach(x=>{ const k=x.against+"|"+x.item_id; issued[k]=(issued[k]||0)+num(x.qty); });
   tx.filter(x=>x.type==="bom").forEach(x=>{ const k=x.batch_id||("id"+x.id); (docs[k]||(docs[k]={key:k,ref:x.ref,party:x.party,date:x.tx_date,loc:x.location_id,notes:x.notes,by:x.created_by,lines:[]})).lines.push(x); });
-  return Object.values(docs).map(d=>{ const rows=[], by={};
+  return Object.values(docs).map(d=>{ const rows=[], by={}; const quote=QUOTES_ON?quotesFor(d.key)[0]||null:null; const qmap=quote&&quote.status==="Approved"?quoteItemQty(quote):null;
     d.lines.forEach(x=>{ const it=itemById(x.item_id);
       if(!it){ rows.push({tx:x,item_id:null,name:x.item_name||"?",unit:"",req:num(x.qty),issued:0,rem:num(x.qty),avail:0,canGive:0,isNew:true}); return; }
       if(!by[it.id]){ by[it.id]={tx:x,item_id:it.id,name:it.name,sku:it.sku,unit:it.unit||"",req:0,wasNew:!!x.item_name,isNew:false}; rows.push(by[it.id]); } by[it.id].req+=num(x.qty); });
+    if(qmap) Object.values(by).forEach(r=>{ r.req=qmap[r.item_id]||0; });   // approved quotation decides what goes on the DC
     Object.values(by).forEach(r=>{ const it=itemById(r.item_id); r.issued=issued[d.key+"|"+r.item_id]||0; r.rem=Math.max(0,Math.round((r.req-r.issued)*1000)/1000); r.avail=Math.max(0,it.loc[d.loc]||0); r.canGive=Math.min(r.rem,r.avail); });
     const open=rows.filter(r=>r.rem>0), known=open.filter(r=>!r.isNew);
     const status = !open.length ? "Completed" : rows.some(r=>r.issued>0) ? "Partially issued" : "Pending";
     const stock = !open.length ? "" : (known.length===open.length && known.every(r=>r.canGive>=r.rem)) ? "Full" : known.some(r=>r.canGive>0) ? "Partial" : "None";
-    return {...d, rows, status, stock, newCount:rows.filter(r=>r.isNew).length}; })
+    const rows2=qmap?rows.filter(r=>r.isNew||r.req>0||r.issued>0):rows;
+    if(qmap){ const open2=rows2.filter(r=>r.rem>0), known2=open2.filter(r=>!r.isNew);
+      return {...d, rows:rows2, quote, status:!open2.length?"Completed":rows2.some(r=>r.issued>0)?"Partially issued":"Pending",
+        stock:!open2.length?"":(known2.length===open2.length&&known2.every(r=>r.canGive>=r.rem))?"Full":known2.some(r=>r.canGive>0)?"Partial":"None", newCount:rows2.filter(r=>r.isNew).length}; }
+    return {...d, rows, quote, status, stock, newCount:rows.filter(r=>r.isNew).length}; })
    .sort((a,b)=>String(b.date).localeCompare(String(a.date))||String(b.ref||"").localeCompare(String(a.ref||"")));
 }
 const statusTag = s => tag(s, {"Completed":"g","Partially issued":"o","Pending":"b"}[s]);
@@ -542,17 +556,20 @@ const stockTag = s => s ? tag({Full:"✓ DC possible (full)",Partial:"⚠ DC pos
 function bomListCard(t){
   let docs=bomDocs(); const onlyOpen = t==="dc" || !S.bomAll;
   if(onlyOpen) docs=docs.filter(d=>d.status!=="Completed");
-  if(t==="dc" && !docs.length) return "";
+  if(t==="dc" && QUOTES_ON) docs=docs.filter(d=>d.quote&&d.quote.status==="Approved");   // DC only from an approved quotation
+  if(t==="dc" && !docs.length) return QUOTES_ON?`<div class="card"><h2>Ready for Delivery Challan</h2><p class="muted" style="margin:0">No approved quotations are waiting. Flow: BOM Requisition → Quotation → Approve → Delivery Challan.</p></div>`:"";
   const rows=docs.slice(0,60).map(d=>{ const open=S.bomOpen===d.key;
     return `<tr class="${open?"sel":""}"><td data-l="BOM"><b>${esc(d.ref||"—")}</b><div class="muted">${fmtD(d.date)}${d.by?" · "+esc(d.by):""}</div></td><td data-l="Client">${esc(d.party||"")}<div class="muted">${esc(locName(d.loc))}</div></td>
-      <td data-l="Items">${d.rows.length}${d.newCount?` ${tag(d.newCount+" NEW","r")}`:""}</td><td data-l="Status">${statusTag(d.status)}</td><td data-l="Stock">${stockTag(d.stock)}</td>
+      <td data-l="Items">${d.rows.length}${d.newCount?` ${tag(d.newCount+" NEW","r")}`:""}</td><td data-l="Status">${statusTag(d.status)}${QUOTES_ON?`<div style="margin-top:3px">${quoteTag(d.quote)}</div>`:""}</td><td data-l="Stock">${stockTag(d.stock)}</td>
       <td class="act"><button class="b2 sm" onclick="S.bomOpen=${open?"null":`'${esc(d.key)}'`};render()">${open?"Hide":"View"}</button>
         <button class="b2 sm" onclick="makePdf('${esc(d.key)}')">PDF</button>
-        ${canDC()&&d.status!=="Completed"?`<button class="b sm" ${d.stock==="None"?'disabled title="Nothing in stock for this BOM yet"':""} onclick="startBomDc('${esc(d.key)}')">Create DC</button>`:""}${canCancel("bom")?`<button class="x" onclick="cancelDoc('bom','${esc(d.key)}')">Cancel</button>`:""}</td></tr>
+        ${QUOTES_ON&&canQuote()&&d.status!=="Completed"&&!d.quote?`<button class="b sm" onclick="startQuote('${esc(d.key)}')">Create quotation</button>`:""}
+        ${QUOTES_ON&&canQuote()&&d.quote?`<button class="b2 sm" onclick="S.qOpen=${d.quote.id};go('quote')">${esc(d.quote.ref)}</button>`:""}
+        ${canDC()&&d.status!=="Completed"&&(!QUOTES_ON||(d.quote&&d.quote.status==="Approved"))?`<button class="b sm" ${d.stock==="None"?'disabled title="Nothing in stock for this BOM yet"':""} onclick="startBomDc('${esc(d.key)}')">Create DC</button>`:""}${canCancel("bom")?`<button class="x" onclick="cancelDoc('bom','${esc(d.key)}')">Cancel</button>`:""}</td></tr>
       ${open?`<tr class="detail"><td colspan="6">${bomDetail(d)}</td></tr>`:""}`; }).join("")+(t==="bom"&&S.bomAll?cancelledBoms():"");
-  return `<div class="card"><div class="row" style="justify-content:space-between;align-items:center;margin:0 0 6px"><h2 style="margin:0">${t==="dc"?"Pending BOM Requisitions":"BOM Requisitions"}</h2>
+  return `<div class="card"><div class="row" style="justify-content:space-between;align-items:center;margin:0 0 6px"><h2 style="margin:0">${t==="dc"?(QUOTES_ON?"Ready for Delivery Challan (approved quotations)":"Pending BOM Requisitions"):"BOM Requisitions"}</h2>
     ${t==="bom"?`<label class="muted" style="display:flex;gap:6px;align-items:center"><input type="checkbox" ${S.bomAll?"checked":""} onchange="S.bomAll=this.checked;render()"> Show completed &amp; cancelled</label>`:""}</div>
-    ${t==="dc"?`<p class="muted" style="margin-top:0">Click <b>Create DC</b> to make a draft from a requisition. You can edit it and will see a review before it is final.</p>`:""}
+    ${t==="dc"?`<p class="muted" style="margin-top:0">Click <b>Create DC</b> to make a draft from ${QUOTES_ON?"an approved quotation (quantities as quoted)":"a requisition"}. You can edit it and will see a review before it is final.</p>`:""}
     ${rows?`<table class="stack bomlist"><thead><tr><th>BOM</th><th>Client / Project</th><th>Items</th><th>Status</th><th>Stock</th><th></th></tr></thead><tbody>${rows}</tbody></table>`:`<p class="muted">No ${onlyOpen?"pending ":""}BOM requisitions.</p>`}
     ${!canDC()&&t==="bom"?`<p class="muted">Delivery Challans are created by the Admin or Warehouse Manager.</p>`:""}</div>`;
 }
@@ -579,7 +596,8 @@ async function addNewItem(e,txId){ e.preventDefault(); const f=e.target, b=f.que
   }catch(err){ toast(err.message,1); b.disabled=false; } }
 function startBomDc(key){ const d=bomDocs().find(x=>x.key===key); if(!d) return;
   if(S.lines.dc&&S.lines.dc.length&&!S.hdr.dc?.against){ /* replace an unrelated draft */ }
-  S.hdr.dc={tx_date:today(),location_id:d.loc,party:d.party||"",ref:"",notes:("Against BOM "+(d.ref||fmtD(d.date))).slice(0,200),against:d.key};
+  if(QUOTES_ON && !(d.quote&&d.quote.status==="Approved")) return toast("Approve the quotation for this BOM first — DC is made only from an approved quotation",1);
+  S.hdr.dc={tx_date:today(),location_id:d.loc,party:d.party||"",ref:"",notes:(d.quote?"Against "+d.quote.ref+" / "+(d.ref||"BOM"):"Against BOM "+(d.ref||fmtD(d.date))).slice(0,200),against:d.key};
   S.lines.dc=d.rows.filter(r=>!r.isNew&&r.rem>0).map(r=>({item_id:r.item_id,qty:r.canGive,rate:0,req:r.rem}));
   S.entryType="dc"; S.tab="entry"; S.review=null; S.lastDoc=null; S.bomOpen=null; render(); window.scrollTo(0,0);
   const short=d.rows.filter(r=>!r.isNew&&r.rem>0&&r.canGive<r.rem).length;
@@ -589,6 +607,7 @@ function mRm(t,k,v){ const l=mLines(t)[k]; if(l) l.rm=String(v).trim().slice(0,1
 function mQty(t,k,v){ const l=mLines(t)[k]; if(!l) return; const q=Math.max(0,num(v)); l.qty=Math.round(q*1000)/1000; S.lastDoc=null; render(); }
 // ---------- DC: review before final submit
 function mReview(){ const H=mHdr("dc"), Ls=mLines("dc");
+  if(QUOTES_ON && !H.against) return toast("A DC can be made only from an approved quotation",1);
   if(!String(H.party).trim()) return toast("Enter the client / site",1);
   if(!H.tx_date) return toast("Choose a date",1);
   if(!Ls.some(l=>num(l.qty)>0)) return toast("Every quantity is 0 — enter what you are giving",1);
@@ -613,7 +632,9 @@ function mFromDoc(t,key){ if(!key) return; const M=DOC_META[t]; const g=docGroup
   const Ls=mLines(t); g.lines.forEach(x=>{ if(!itemById(x.item_id)) return; const rate=M.rate?num(x.unit_cost):0; const ex=Ls.find(l=>l.item_id===x.item_id&&num(l.rate)===rate);
     if(ex) ex.qty=Math.round((ex.qty+num(x.qty))*1000)/1000; else Ls.push({item_id:x.item_id,qty:num(x.qty),rate}); });
   S.lastDoc=null; render(); toast(`Loaded ${g.lines.length} items from ${g.ref||M.srcLbl} — check quantities, then save`); }
-function mHdrInput(t,e){ const H=mHdr(t), el=e.target; if(!el.name) return; const v=el.name==="location_id"?+el.value:el.value; if(H[el.name]===v) return; H[el.name]=v; if(el.name==="location_id") render(); }
+function mHdrInput(t,e){ const H=mHdr(t), el=e.target; if(!el.name) return; const v=el.name==="location_id"?+el.value:el.value; if(H[el.name]===v) return; const old=H[el.name]; H[el.name]=v;
+  if(t==="bom"&&["pt","pk","sk","ik"].includes(el.name)){ sysFollow(H,el.name,old,v); H.sysOn=false; render(); return; }
+  if(el.name==="location_id") render(); }
 function mItemPicked(t,inp){ const it=findItemByLabel(inp.value); const h=$("#mhint"); if(!it){ h.textContent=""; return; }
   const H=mHdr(t); h.innerHTML=`${esc(it.name)} — stock ${S.d.locations.map(l=>`${esc(l.name)}: <b>${fmtN(it.loc[l.id]||0)}</b>`).join(" · ")} ${esc(it.unit||"")} ${pill(it.status)}`;
   if(t==="bom") h.innerHTML+=itemDet(it);
@@ -651,8 +672,9 @@ async function mSave_(t){ const H=mHdr(t), C=MULTI[t], M=DOC_META[t], P=t==="pur
     const short=Object.entries(need).filter(([id,q])=>(itemById(+id).loc[loc]||0)<q).map(([id,q])=>{ const it=itemById(+id); return `${it.name}: need ${fmtN(q)}, have ${fmtN(it.loc[loc]||0)}`; });
     if(short.length && !(await ask("Not enough stock at "+locName(loc)+":\n\n"+short.join("\n")+"\n\nSave anyway? Stock will go below zero.","Save anyway"))) return; }
   const batch=uuid(), against=t==="dc"&&H.against?H.against:null;
-  const bmeta=t==="bom"?{cap:(H.cap||"").trim(),addr:(H.addr||"").trim(),survey:(H.survey||"").trim(),disp:H.disp||""}:null;
-  const reasonFor=l=>{ if(!bmeta) return null; const o={...bmeta}; if(l.rm) o.rm=l.rm; Object.keys(o).forEach(k=>{ if(!o[k]) delete o[k]; }); return Object.keys(o).length?JSON.stringify(o):null; };
+  const sysOn=t==="bom"&&Ls.some(l=>l.qc);   // BOM made from a solar system size: keep it for the quotation
+  const bmeta=t==="bom"?{cap:(H.cap||"").trim(),addr:(H.addr||"").trim(),survey:(H.survey||"").trim(),disp:H.disp||"",...(sysOn?{pt:H.pt,pk:H.pk,sk:H.sk||H.pk,ik:H.ik||H.pk}:{})}:null;
+  const reasonFor=l=>{ if(!bmeta) return null; const o={...bmeta}; if(l.rm) o.rm=l.rm; if(l.qd) o.qd=l.qd; if(l.qc) o.qc=l.qc; Object.keys(o).forEach(k=>{ if(!o[k]) delete o[k]; }); return Object.keys(o).length?JSON.stringify(o):null; };
   const rows=Ls.map(l=>{ const it=itemById(l.item_id); return {tx_date:H.tx_date,type:t,item_id:it?l.item_id:null,item_name:it?null:l.item_name,location_id:loc,qty:num(l.qty),unit_cost:M.rate?num(l.rate):num(it?it.unit_cost:0),party:H.party.trim(),ref:C.auto?null:(H.ref.trim()||null),notes:H.notes.trim()||null,reason:reasonFor(l),batch_id:batch,against}; });
   const label=btn?btn.textContent:""; if(btn){ btn.disabled=true; btn.textContent="Saving…"; }
   try{ const saved=await DB.insert("transactions", rows); const docNo=(C.auto?((saved&&saved[0]&&saved[0].ref)||""):H.ref.trim());
@@ -748,6 +770,227 @@ async function cutSave_(){ const {C,src,L,bars,used,left,keep}=cutCalc(); const 
     S.lastDoc={type:"cut",batch,ref,msg:desc}; S.cut={...cutState(),src:null,len:0,bars:1,pieces:[],keep:null,notes:""};
     await reload(); render(); toast(`Cutting ${ref} saved — ${desc}`); window.scrollTo(0,0);
   }catch(err){ toast(err.message,1); if(btn){ btn.disabled=false; btn.textContent="Save cutting"; } } }
+
+// ---------------- Solar quotation: BOM (kW-wise from Quote Master) → Quotation → Approve → Delivery Challan
+const QUOTES_ON = MODE!=="supabase";
+const canQuote = () => QUOTES_ON && (MODE!=="gsheet-api" || S.role==="admin" || S.role==="manager");
+const Q_ORDER = ["PANELS","STRUCTURE","INVERTER","ELECTRICAL","CHARGES","CABLING","CONDUIT","HARDWARE","CIVIL","TRANSPORT"];
+const Q_SERVICE = ["CHARGES","CIVIL","TRANSPORT"];        // charges / services: on the quotation only, not BOM material
+const Q_SYS_CAT = {PANELS:"pk",STRUCTURE:"sk",INVERTER:"ik"}; // these use their own kW; everything else the largest kW
+const normKey = s => String(s||"").toLowerCase().replace(/[^a-z0-9]+/g,"");
+const gstFrac = v => { const s=String(v??"").trim(); if(!s) return 0; const n=num(s.replace(/[^0-9.\-]/g,"")); return /%/.test(s)||n>1 ? n/100 : n; };
+const gstPct = g => Math.round(num(g)*10000)/100;
+const qLineTotal = l => Math.round(num(l.q)*num(l.r)*(1+num(l.g)));
+let _qmRef=null, _qmRows=[];
+function qm(){ const src=S.d.qmaster||[]; if(src===_qmRef) return _qmRows; _qmRef=src;
+  _qmRows=src.map(r=>({kw:num(r.kw)||num(String(r.size||"").replace(/[^0-9.]/g,"")),pt:String(r.panel_type||"").trim(),cat:String(r.category||"").trim().toUpperCase(),desc:String(r.description||"").trim(),qty:num(r.qty),rate:num(r.rate),gst:gstFrac(r.gst)})).filter(r=>r.desc&&r.pt&&r.kw);
+  return _qmRows; }
+const qTypes = () => [...new Set(qm().map(r=>r.pt))];
+const qSizes = pt => [...new Set(qm().filter(r=>!pt||r.pt===pt).map(r=>r.kw))].sort((a,b)=>a-b);
+const qMaxKw = sys => Math.max(num(sys.pk),num(sys.sk),num(sys.ik));
+const qKw = (sys,cat) => Q_SYS_CAT[cat] ? num(sys[Q_SYS_CAT[cat]]) : qMaxKw(sys);
+const qCatRank = c => { const i=Q_ORDER.indexOf(c); return i<0?99:i; };
+function qRows(sys){ const seen=new Set();   // same as the sheet: one kW for panels / structure / inverter, the largest kW for the rest
+  return qm().filter(r=>r.pt===sys.pt && r.kw===qKw(sys,r.cat)).filter(r=>{ const k=[r.cat,r.desc,r.qty,r.rate,r.gst].join("|"); if(seen.has(k)) return false; seen.add(k); return true; })
+    .sort((a,b)=>qCatRank(a.cat)-qCatRank(b.cat)); }
+function qRate(sys,cat,desc){ const k=normKey(desc), rows=qRows(sys); return rows.find(r=>r.cat===cat&&normKey(r.desc)===k) || rows.find(r=>normKey(r.desc)===k) || null; }
+const qGuessCat = desc => { const k=normKey(desc); const r=qm().find(x=>normKey(x.desc)===k); return r?r.cat:"OTHER"; };
+function qMatchItem(desc){ const k=normKey(desc); if(!k) return null; return S.d.items.find(i=>i.active!==false&&(normKey(i.name)===k||normKey(i.sku)===k)) || null; }
+const sysLabel = s => s&&s.pt ? `${fmtN(s.pk)} kW ${s.pt}${(num(s.sk)!==num(s.pk)||num(s.ik)!==num(s.pk))?` (structure ${fmtN(s.sk)} kW, inverter ${fmtN(s.ik)} kW)`:""}` : "";
+function sysSelects(H, pre){ const types=qTypes(); if(!H.pt||!types.includes(H.pt)) H.pt=types[0]||"";
+  const sizes=qSizes(H.pt), opt=v=>`<option value="">—</option>`+sizes.map(k=>`<option value="${k}" ${num(v)===k&&v!==""&&v!=null?"selected":""}>${fmtN(k)} kW</option>`).join("");
+  return `<label>Panel type<select name="${pre}pt">${types.map(x=>`<option ${x===H.pt?"selected":""}>${esc(x)}</option>`).join("")}</select></label>
+    <label>Panels (kW)<select name="${pre}pk">${opt(H.pk)}</select></label><label>Structure (kW)<select name="${pre}sk">${opt(H.sk)}</select></label><label>Inverter (kW)<select name="${pre}ik">${opt(H.ik)}</select></label>`; }
+// keep structure / inverter kW with the panel kW unless someone changed them on purpose
+function sysFollow(H,name,old,v){ if(name==="pk"){ if(!H.sk||H.sk===old) H.sk=v; if(!H.ik||H.ik===old) H.ik=v; } }
+
+// ---- BOM: load items for a solar system size
+function bomSysBox(H){ if(!QUOTES_ON) return ""; if(!qm().length) return canQuote()?`<div class="hint" style="grid-column:1/-1">Solar system se items lane ke liye pehle <b>Setup → Quotation rates</b> mein Master Sheet CSV upload karein.</div>`:"";
+  return `<div class="sysbox" style="grid-column:1/-1"><b>Solar system</b> <span class="muted">— panel type aur kW chunein, phir <b>Load items</b>. Items aur qty Quote Master se aayenge; baad mein edit kar sakte hain.</span>
+    <div class="sysrow">${sysSelects(H,"")}<button type="button" class="b" onclick="bomLoadSys()">Load items</button></div></div>`; }
+async function bomLoadSys(){ const H=mHdr("bom"); const sys={pt:H.pt,pk:H.pk,sk:H.sk||H.pk,ik:H.ik||H.pk};
+  if(!sys.pt||!num(sys.pk)) return toast("Choose panel type and panel kW",1);
+  const rows=qRows(sys).filter(r=>!Q_SERVICE.includes(r.cat)); if(!rows.length) return toast(`No rates for ${sysLabel(sys)} in Quote Master`,1);
+  const Ls=mLines("bom"); if(Ls.length && !(await ask(`Replace the ${Ls.length} item${Ls.length===1?"":"s"} already in this BOM with the ${sysLabel(sys)} items?`,"Replace"))) return;
+  const out=[]; let fresh=0;
+  rows.forEach(r=>{ const it=qMatchItem(r.desc);
+    if(it){ const ex=out.find(l=>l.item_id===it.id); if(ex){ ex.qty=Math.round((ex.qty+r.qty)*1000)/1000; return; } out.push({item_id:it.id,qty:r.qty,rate:0,qd:r.desc,qc:r.cat}); return; }
+    fresh++; out.push({item_id:null,item_name:r.desc.slice(0,200),qty:r.qty,rate:0,qd:r.desc,qc:r.cat}); });
+  S.lines.bom=out; H.sk=sys.sk; H.ik=sys.ik; H.sysOn=true; if(!String(H.cap||"").trim()) H.cap=fmtN(qMaxKw(sys))+" kW"; S.lastDoc=null; render();
+  toast(`${out.length} items loaded for ${sysLabel(sys)}${fresh?` · ${fresh} not in the item list (NEW REQUEST) — Admin can add them, or name the item exactly as in Quote Master`:""}`); }
+
+// ---- quotations data
+const qLines = q => { try{ return JSON.parse(q.lines||"[]")||[]; }catch(e){ return []; } };
+const qSys = q => ({pt:q.panel_type||"",pk:q.panel_kw,sk:q.structure_kw,ik:q.inverter_kw});
+const quotesFor = key => (S.d.quotes||[]).filter(q=>q.bom===key && !q.cancelled).sort((a,b)=>b.id-a.id);
+function quoteItemQty(q){ const all=S.d.allTx||S.d.transactions, m={};   // item → qty on the quotation (lines that came from the BOM)
+  qLines(q).forEach(l=>{ const tx=l.t!=null?all.find(x=>x.id===l.t):null; const id=tx?tx.item_id:l.i; if(id) m[id]=Math.round(((m[id]||0)+num(l.q))*1000)/1000; }); return m; }
+const quoteTag = q => !q ? (canQuote()?tag("No quotation","gr"):"") : q.status==="Approved" ? tag(`✓ ${q.ref} approved`,"g") : tag(`${q.ref} · awaiting approval`,"o");
+
+// ---- quotation editor
+function startQuote(key){ const d=bomDocs().find(x=>x.key===key); if(!d) return toast("BOM not found",1);
+  const m=bomMeta(d.lines[0]); const types=qTypes();
+  const sys={pt:m.pt||types[0]||"",pk:m.pk||"",sk:m.sk||m.pk||"",ik:m.ik||m.pk||""};
+  S.qd={bom:d.key,bom_ref:d.ref||"",customer:d.party||"",phone:"",address:m.addr||"",q_date:today(),notes:"",...sys,lines:[]};
+  qBuild(S.qd, d); S.tab="quote"; render(); window.scrollTo(0,0);
+  const miss=S.qd.lines.filter(l=>l.miss).length;
+  toast(`Quotation draft from ${d.ref} — ${S.qd.lines.length} lines${miss?` · ${miss} without a rate in Quote Master (check them)`:""}`,!!miss); }
+function qBuild(Q, d){ const sys={pt:Q.pt,pk:Q.pk,sk:Q.sk,ik:Q.ik}, have=num(sys.pk)&&sys.pt;
+  if(d){ Q.lines=d.lines.map(tx=>{ const m=bomMeta(tx), it=itemById(tx.item_id); const desc=m.qd||(it?it.name:tx.item_name)||"?"; const cat=m.qc||qGuessCat(desc);
+      return {c:cat,d:desc,q:num(tx.qty),r:0,g:0.18,t:tx.id}; }); }
+  else Q.lines=Q.lines.filter(l=>!l.svc);
+  Q.lines.forEach(l=>{ const rr=have?(qRate(sys,l.c,l.d)||(l.t!=null?qRate(sys,l.c,lineName((S.d.allTx||[]).find(x=>x.id===l.t)||{})):null)):null;
+    if(rr){ l.r=rr.rate; l.g=rr.gst; l.miss=false; } else { if(d){ const tx=(S.d.allTx||[]).find(x=>x.id===l.t), it=tx&&itemById(tx.item_id); l.r=num(it&&it.sell_price); } l.miss=!num(l.r); } });
+  if(have) qRows(sys).filter(r=>Q_SERVICE.includes(r.cat)).forEach(r=>Q.lines.push({c:r.cat,d:r.desc,q:r.qty,r:r.rate,g:r.gst,svc:true}));
+  Q.lines.sort((a,b)=>qCatRank(a.c)-qCatRank(b.c)); }
+function qTotals(Ls){ let base=0, tot=0; Ls.forEach(l=>{ base+=num(l.q)*num(l.r); tot+=qLineTotal(l); }); return {base, gst:tot-base, tot}; }
+function qHdr(e){ const Q=S.qd, el=e.target; if(!Q||!el.name) return; const n=/^q_(pt|pk|sk|ik)$/.test(el.name)?el.name.slice(2):el.name, v=el.value;
+  if(["pt","pk","sk","ik"].includes(n)){ const old=Q[n]; if(old===v) return; Q[n]=v; sysFollow(Q,n,old,v); if(n==="pt"){ const s=qSizes(v); ["pk","sk","ik"].forEach(k=>{ if(!s.includes(num(Q[k]))) Q[k]=""; }); }
+    qBuild(Q); render(); const miss=Q.lines.filter(l=>l.miss).length; toast(`Rates updated for ${sysLabel(Q)||"—"}${miss?` · ${miss} line${miss===1?"":"s"} without a rate`:""}`,!!miss); return; }
+  Q[el.name]=v; }
+function qSet(k,f,v){ const l=S.qd&&S.qd.lines[k]; if(!l) return; if(f==="d") l.d=String(v).slice(0,200); else if(f==="g") l.g=num(v)/100; else l[f]=Math.max(0,num(v)); if(f==="r") l.miss=!num(l.r); render(); }
+function qDel(k){ S.qd.lines.splice(k,1); render(); }
+function qAddLine(e){ e.preventDefault(); const f=e.target; const d=f.d.value.trim(); if(!d) return toast("Enter the item description",1);
+  S.qd.lines.push({c:f.c.value,d:d.slice(0,200),q:num(f.q.value)||1,r:num(f.r.value),g:num(f.g.value)/100,miss:!num(f.r.value)}); S.qd.lines.sort((a,b)=>qCatRank(a.c)-qCatRank(b.c)); render(); }
+async function qCancelDraft(){ if(await ask("Discard this quotation draft?","Discard")){ S.qd=null; render(); } }
+async function qSave(){ const Q=S.qd; if(!Q||S.saving) return; const btn=$("#qsave");
+  if(!String(Q.customer).trim()) return toast("Enter the customer name",1);
+  if(!Q.q_date) return toast("Choose a date",1);
+  const Ls=Q.lines.filter(l=>num(l.q)>0); if(!Ls.length) return toast("Add at least one line with a quantity",1);
+  const zero=Ls.filter(l=>!num(l.r)); if(zero.length && !(await ask(`${zero.length} line${zero.length===1?" has":"s have"} no rate:\n\n${zero.slice(0,8).map(l=>"• "+l.d).join("\n")}\n\nSave anyway?`,"Save anyway"))) return;
+  const T=qTotals(Ls);
+  const rec={q_date:Q.q_date,bom:Q.bom||null,bom_ref:Q.bom_ref||null,customer:String(Q.customer).trim(),phone:String(Q.phone||"").trim()||null,address:String(Q.address||"").trim()||null,
+    panel_type:Q.pt||null,panel_kw:num(Q.pk)||null,structure_kw:num(Q.sk)||null,inverter_kw:num(Q.ik)||null,total:T.tot,notes:String(Q.notes||"").trim()||null,
+    lines:JSON.stringify(Ls.map(l=>{ const o={c:l.c,d:l.d,q:num(l.q),r:Math.round(num(l.r)*100)/100,g:num(l.g)}; if(l.t!=null) o.t=l.t; if(l.svc) o.svc=1; return o; }))};
+  S.saving=true; if(btn){ btn.disabled=true; btn.textContent="Saving…"; }
+  try{ let ref=Q.ref;
+    if(Q.id) await DB.update("quotes",Q.id,rec); else { const saved=await DB.insert("quotes",[{...rec,status:"Draft"}]); ref=(saved&&saved[0]&&saved[0].ref)||""; }
+    S.qd=null; S.qOpen=null; await reload(); render(); window.scrollTo(0,0); toast(`Quotation ${ref} ${Q.id?"updated":"saved"} — ${fmtM(T.tot)}. Approve it when the customer agrees; then the DC can be made.`);
+  }catch(err){ toast(err.message,1); if(btn){ btn.disabled=false; btn.textContent=Q.id?"Update quotation":"Save quotation"; } } finally{ S.saving=false; } }
+function qRevise(id){ const q=(S.d.quotes||[]).find(x=>x.id===id); if(!q) return;
+  S.qd={id:q.id,ref:q.ref,bom:q.bom,bom_ref:q.bom_ref,customer:q.customer||"",phone:q.phone||"",address:q.address||"",q_date:q.q_date||today(),notes:q.notes||"",pt:q.panel_type||"",pk:q.panel_kw??"",sk:q.structure_kw??"",ik:q.inverter_kw??"",
+    lines:qLines(q).map(l=>({...l,svc:!!l.svc,miss:!num(l.r)}))};
+  ["pk","sk","ik"].forEach(k=>{ if(S.qd[k]!=="") S.qd[k]=String(S.qd[k]); }); render(); window.scrollTo(0,0); }
+async function qApprove(id){ const q=(S.d.quotes||[]).find(x=>x.id===id); if(!q) return;
+  if(!(await ask(`Mark ${q.ref} (${q.customer}, ${fmtM(q.total)}) as APPROVED by the customer?\n\nAfter this the Delivery Challan can be made, and the quotation can no longer be revised.`,"Approve"))) return;
+  try{ await DB.update("quotes",id,{status:"Approved",approved_by:`${S.user||"user"} on ${today()}`}); await reload(); render(); toast(`${q.ref} approved — Create DC is now open for ${q.bom_ref||"the BOM"}`); }catch(e){ toast(e.message,1); } }
+async function qCancel(id){ const q=(S.d.quotes||[]).find(x=>x.id===id); if(!q) return;
+  const note=await ask(`Cancel quotation ${q.ref}? It stays in the list marked CANCELLED. Reason (optional):`,"Cancel quotation",""); if(note===null||note===false) return;
+  try{ await DB.update("quotes",id,{cancelled:`Cancelled by ${S.user||"user"} on ${today()}${String(note||"").trim()?": "+String(note).trim().slice(0,150):""}`}); await reload(); render(); toast(`${q.ref} cancelled`); }catch(e){ toast(e.message,1); } }
+
+function vQuote(){ if(!canQuote()) return `<div class="card"><p class="muted">Quotations are made by the Admin or Warehouse Manager.</p></div>`;
+  const Q=S.qd; let ed="";
+  if(Q){ const T=qTotals(Q.lines), types=qTypes(); const cats=[...new Set(Q_ORDER.concat(Q.lines.map(l=>l.c)))];
+    let lastC=null;
+    const rows=Q.lines.map((l,k)=>{ const head=l.c!==lastC?`<tr class="qcat"><td colspan="6">${esc(l.c)}</td></tr>`:""; lastC=l.c;
+      return head+`<tr class="${l.miss?"qmiss":""}"><td data-l="Item"><input class="qd" value="${esc(l.d)}" onchange="qSet(${k},'d',this.value)">${l.miss?`<div class="muted" style="color:var(--red)">No rate in Quote Master — enter the rate</div>`:""}</td>
+        <td data-l="Qty" class="n"><input class="qin" type="number" inputmode="decimal" min="0" step="any" value="${num(l.q)}" onchange="qSet(${k},'q',this.value)"></td>
+        <td data-l="Rate (no GST)" class="n"><input class="qin" type="number" inputmode="decimal" min="0" step="any" value="${num(l.r)}" onchange="qSet(${k},'r',this.value)"></td>
+        <td data-l="GST %" class="n"><input class="qin sm" type="number" inputmode="decimal" min="0" step="any" value="${gstPct(l.g)}" onchange="qSet(${k},'g',this.value)"></td>
+        <td data-l="Total" class="n"><b>${fmtM(qLineTotal(l))}</b></td><td class="del"><button class="x" onclick="qDel(${k})" aria-label="Remove">✕</button></td></tr>`; }).join("");
+    ed=`<div class="card"><h2>${Q.id?`Revise quotation ${esc(Q.ref)}`:"New quotation"}${Q.bom_ref?` <span class="muted" style="font-weight:normal">— from ${esc(Q.bom_ref)}</span>`:""}</h2>
+      <form class="form" id="qh" oninput="qHdr(event)" onchange="qHdr(event)" onsubmit="event.preventDefault()">
+        <label>Customer *<input name="customer" value="${esc(Q.customer)}" placeholder="Customer name"></label>
+        <label>Phone<input name="phone" value="${esc(Q.phone)}" inputmode="tel"></label>
+        <label>Date<input type="date" name="q_date" value="${esc(Q.q_date)}"></label>
+        <label class="wide">Site address<input name="address" value="${esc(Q.address)}"></label>
+        ${types.length?sysSelects(Q,"q_"):`<div class="hint" style="grid-column:1/-1">Quote Master is empty — rates can't be filled automatically. Admin: Setup → Quotation rates.</div>`}
+        <label class="wide">Notes / terms<textarea name="notes" rows="2" placeholder="Validity, payment terms, warranty…">${esc(Q.notes)}</textarea></label>
+      </form>
+      <table class="stack lines qtab"><thead><tr><th>Item description</th><th class="n">Qty</th><th class="n">Rate without GST (${CUR})</th><th class="n">GST %</th><th class="n">Total (${CUR})</th><th></th></tr></thead><tbody>
+        ${rows||`<tr><td colspan="6" class="muted" style="text-align:center">No lines.</td></tr>`}</tbody></table>
+      <form class="addline qadd" onsubmit="qAddLine(event)"><label>Section<select name="c">${cats.map(c=>`<option>${esc(c)}</option>`).join("")}<option>OTHER</option></select></label>
+        <label class="li">Item description<input name="d" placeholder="e.g. Extra panel, Net metering fee…"></label><label class="lq">Qty<input name="q" type="number" step="any" min="0" value="1"></label>
+        <label class="lq">Rate<input name="r" type="number" step="any" min="0"></label><label class="lq">GST %<input name="g" type="number" step="any" min="0" value="18"></label><button class="b addbtn">+ Add line</button></form>
+      <div class="qsum"><div><span>Amount without GST</span><b>${fmtM2(T.base)}</b></div><div><span>GST</span><b>${fmtM2(T.gst)}</b></div><div class="gt"><span>Grand total</span><b>${fmtM(T.tot)}</b></div></div>
+      <div class="row savebar"><button class="b" id="qsave" onclick="qSave()">${Q.id?"Update quotation":"Save quotation"} (${fmtM(T.tot)})</button><button class="b2" onclick="qCancelDraft()">Discard</button></div></div>`; }
+  const waiting=bomDocs().filter(d=>d.status!=="Completed" && !d.quote);
+  const wait=waiting.length?`<div class="card"><h2>BOMs waiting for a quotation</h2><table class="stack bomlist"><thead><tr><th>BOM</th><th>Client / Project</th><th>System</th><th>Items</th><th></th></tr></thead><tbody>
+    ${waiting.slice(0,40).map(d=>{ const m=bomMeta(d.lines[0]); return `<tr><td data-l="BOM"><b>${esc(d.ref||"—")}</b><div class="muted">${fmtD(d.date)}${d.by?" · "+esc(d.by):""}</div></td><td data-l="Client">${esc(d.party||"")}</td><td data-l="System">${esc(sysLabel(m)||m.cap||"—")}</td><td data-l="Items">${d.rows.length}</td>
+      <td class="act"><button class="b sm" onclick="startQuote('${esc(d.key)}')">Create quotation</button></td></tr>`; }).join("")}</tbody></table></div>`:"";
+  const list=(S.d.quotes||[]).filter(q=>S.qAll||!q.cancelled).slice().sort((a,b)=>b.id-a.id).slice(0,80);
+  const bd={}; bomDocs().forEach(d=>bd[d.key]=d);
+  const lrows=list.map(q=>{ const open=S.qOpen===q.id, d=bd[q.bom]; const live=!q.cancelled;
+    const st=q.cancelled?tag("CANCELLED","r"):q.status==="Approved"?tag("✓ Approved","g"):tag("Awaiting approval","o");
+    const dcSt=d&&live&&q.status==="Approved"?` ${statusTag(d.status)}`:"";
+    return `<tr class="${open?"sel":""} ${q.cancelled?"cxl":""}"><td data-l="Quotation"><b>${esc(q.ref||"—")}</b><div class="muted">${fmtD(q.q_date)}${q.created_by?" · "+esc(q.created_by):""}</div></td>
+      <td data-l="Customer">${esc(q.customer||"")}<div class="muted">${esc(q.bom_ref||"")}${q.panel_type?" · "+esc(sysLabel(qSys(q))):""}</div></td><td data-l="Total" class="n"><b>${fmtM(q.total)}</b></td><td data-l="Status">${st}${dcSt}${q.cancelled?`<div class="muted cxlnote">${esc(q.cancelled)}</div>`:q.approved_by?`<div class="muted">${esc(q.approved_by)}</div>`:""}</td>
+      <td class="act"><button class="b2 sm" onclick="S.qOpen=${open?"null":q.id};render()">${open?"Hide":"View"}</button><button class="b2 sm" onclick="makeQuotePdf(${q.id})">PDF</button>
+        ${live&&q.status!=="Approved"?`<button class="b sm" onclick="qApprove(${q.id})">Approve</button><button class="b2 sm" onclick="qRevise(${q.id})">Revise</button>`:""}
+        ${live&&q.status==="Approved"&&d&&d.status!=="Completed"&&canDC()?`<button class="b sm" onclick="startBomDc('${esc(q.bom)}')">Create DC</button>`:""}
+        ${live?`<button class="x" onclick="qCancel(${q.id})">Cancel</button>`:""}</td></tr>
+      ${open?`<tr class="detail"><td colspan="5">${qDetail(q)}</td></tr>`:""}`; }).join("");
+  return `${ed}${Q?"":wait}<div class="card"><div class="row" style="justify-content:space-between;align-items:center;margin:0 0 6px"><h2 style="margin:0">Quotations</h2>
+      <label class="muted" style="display:flex;gap:6px;align-items:center"><input type="checkbox" ${S.qAll?"checked":""} onchange="S.qAll=this.checked;render()"> Show cancelled</label></div>
+    <p class="muted" style="margin-top:0">Flow: <b>BOM</b> → <b>Quotation</b> → customer agrees → <b>Approve</b> → <b>Delivery Challan</b>.</p>
+    ${lrows?`<table class="stack bomlist"><thead><tr><th>Quotation</th><th>Customer</th><th class="n">Total</th><th>Status</th><th></th></tr></thead><tbody>${lrows}</tbody></table>`:`<p class="muted">No quotations yet. Make a BOM Requisition first, then <b>Create quotation</b>.</p>`}</div>`; }
+function qDetail(q){ const Ls=qLines(q), T=qTotals(Ls);
+  return `<table class="stack inner"><thead><tr><th>Item</th><th class="n">Qty</th><th class="n">Rate</th><th class="n">GST</th><th class="n">Total</th></tr></thead><tbody>
+    ${Ls.map(l=>`<tr><td data-l="Item">${esc(l.d)}<div class="muted">${esc(l.c)}</div></td><td data-l="Qty" class="n">${fmtN(l.q)}</td><td data-l="Rate" class="n">${fmtM2(l.r)}</td><td data-l="GST" class="n">${gstPct(l.g)}%</td><td data-l="Total" class="n">${fmtM(qLineTotal(l))}</td></tr>`).join("")}</tbody></table>
+    <p class="muted" style="margin:6px 0 0">Without GST ${fmtM2(T.base)} · GST ${fmtM2(T.gst)} · <b>Grand total ${fmtM(T.tot)}</b>${q.phone?" · Ph "+esc(q.phone):""}${q.address?" · "+esc(q.address):""}${q.notes?"<br>Notes: "+esc(q.notes):""}</p>`; }
+
+// ---- Setup: upload Master Sheet CSV as the Quote Master rates
+function qmasterCard(){ if(!QUOTES_ON) return ""; const R=qm(), types=qTypes(), sizes=qSizes();
+  return `<div class="card"><h2>Quotation rates (Quote Master)</h2>
+    <p class="muted">${R.length?`<b>${R.length}</b> rate rows · panel types: ${types.map(esc).join(", ")} · sizes ${fmtN(sizes[0])}–${fmtN(sizes[sizes.length-1])} kW`:"No rates yet."}
+    Upload the Solar Quotation <b>Master Sheet</b> as CSV (Google Sheets: File → Download → CSV). Columns used: Value KW, System Size, Panel Type, Category, Item Description, Quantity, Rate Without GST (or New Rate Without GST), GST %. Uploading replaces all rates.
+    To link a Master Sheet line to an inventory item, give the item the same name as the Item Description (or the description its SKU).</p>
+    <label class="b2 sm filebtn">⬆ Upload Master Sheet CSV<input type="file" accept=".csv,text/csv" onchange="qmasterUpload(this)" hidden></label></div>`; }
+async function qmasterUpload(inp){ const file=inp.files&&inp.files[0]; inp.value=""; if(!file) return;
+  if(!/\.csv$/i.test(file.name)) return toast("Please upload a .csv file",1);
+  const rows=parseCsv(await file.text()).filter(r=>r.some(c=>String(c).trim())); if(rows.length<2) return toast("The CSV has no rows",1);
+  const h=rows[0].map(c=>String(c).trim().toLowerCase()), col=(...ks)=>{ for(const k of ks){ const i=h.indexOf(k); if(i>=0) return i; } return -1; };
+  const C={kw:col("value kw","kw"),size:col("system size","size"),pt:col("panel type","type"),cat:col("category"),desc:col("item description","description","item"),qty:col("quantity","qty"),rate:col("rate without gst","new rate without gst","rate"),gst:col("gst %","gst")};
+  if(C.desc<0||C.cat<0||C.pt<0||C.rate<0||(C.kw<0&&C.size<0)) return toast("Columns not found — need Panel Type, Category, Item Description, Rate Without GST, Value KW / System Size",1);
+  const n=v=>num(String(v??"").replace(/[^0-9.\-]/g,""));
+  const out=rows.slice(1).map(r=>{ const size=C.size>=0?String(r[C.size]||"").trim():""; const kw=C.kw>=0&&String(r[C.kw]||"").trim()?n(r[C.kw]):n(size);
+    return {kw,size:size||(kw?kw+"kW":""),panel_type:String(r[C.pt]||"").trim(),category:String(r[C.cat]||"").trim().toUpperCase(),description:String(r[C.desc]||"").trim(),qty:C.qty>=0?n(r[C.qty]):1,rate:n(r[C.rate]),gst:C.gst>=0?gstFrac(r[C.gst]):0}; })
+    .filter(r=>r.description&&r.panel_type&&r.kw);
+  if(!out.length) return toast("No usable rate rows found",1);
+  const types=[...new Set(out.map(r=>r.panel_type))], sizes=[...new Set(out.map(r=>r.kw))].sort((a,b)=>a-b);
+  if(!(await ask(`Replace the quotation rates with ${out.length} rows?\n\nPanel types: ${types.join(", ")}\nSizes: ${sizes[0]}–${sizes[sizes.length-1]} kW`,"Replace rates"))) return;
+  try{ toast("Saving rates…"); if(IS_API) await apiCall({op:"qmaster",rows:out}); else if(IS_GAS) await gas({op:"qmaster",rows:out}); else { Local.data.qmaster=out; Local.save(Local.data); }
+    await reload(); render(); toast(`${out.length} quotation rates saved`); }catch(e){ toast(e.message,1); } }
+
+// ---- PDF
+const _ones=["","One","Two","Three","Four","Five","Six","Seven","Eight","Nine","Ten","Eleven","Twelve","Thirteen","Fourteen","Fifteen","Sixteen","Seventeen","Eighteen","Nineteen"], _tens=["","","Twenty","Thirty","Forty","Fifty","Sixty","Seventy","Eighty","Ninety"];
+function _w99(n){ return n<20?_ones[n]:_tens[Math.floor(n/10)]+(n%10?" "+_ones[n%10]:""); }
+function _w999(n){ return (n>=100?_ones[Math.floor(n/100)]+" Hundred"+(n%100?" ":""):"")+(n%100?_w99(n%100):""); }
+function inWords(v){ let n=Math.round(num(v)); if(!n) return "Zero"; const parts=[]; const cr=Math.floor(n/1e7); n%=1e7; const lk=Math.floor(n/1e5); n%=1e5; const th=Math.floor(n/1000); n%=1000;
+  if(cr) parts.push(inWords(cr)+" Crore"); if(lk) parts.push(_w99(lk)+" Lakh"); if(th) parts.push(_w99(th)+" Thousand"); if(n) parts.push(_w999(n)); return parts.join(" "); }
+async function makeQuotePdf(id){ const q=(S.d.quotes||[]).find(x=>x.id===id); if(!q) return toast("Quotation not found",1);
+  try{ toast("Preparing PDF…"); await loadPdfLib(); }catch(e){ return toast(e.message,1); }
+  const { jsPDF } = window.jspdf; const doc=new jsPDF({unit:"mm",format:"a4"});
+  const W=210, L=14, Rt=W-14; let y=15; const co=S.company||{}; const name=(co.name||CFG.BUSINESS_NAME||"").trim();
+  let hasLogo=false; try{ doc.addImage(LOGO,"PNG",L,7,54,13); hasLogo=true; }catch(e){}
+  doc.setTextColor(20); doc.setFont("helvetica","bold");
+  if(hasLogo){ y=25; doc.setFontSize(10.5); doc.text(name,L,y); } else { doc.setFontSize(15); doc.text(name||"Company name (Setup → Company details)",L,y); }
+  doc.setFont("helvetica","normal"); doc.setFontSize(9); y+=5;
+  if(co.address){ const a=doc.splitTextToSize(String(co.address),125); doc.text(a,L,y); y+=a.length*4; }
+  const contact=[co.gstin?"GSTIN: "+co.gstin:"",co.phone?"Ph: "+co.phone:"",co.email||""].filter(Boolean).join("     "); if(contact){ doc.text(contact,L,y); y+=4; }
+  y+=2; doc.setFillColor(31,58,95); doc.rect(L,y,Rt-L,9,"F"); doc.setTextColor(255); doc.setFont("helvetica","bold"); doc.setFontSize(12); doc.text("QUOTATION",W/2,y+6.2,{align:"center"}); doc.setTextColor(20); y+=13;
+  const sys=qSys(q); const left=[["Customer",q.customer||"-"]]; if(q.phone) left.push(["Phone",q.phone]); if(q.address) left.push(["Site address",q.address]); if(sys.pt) left.push(["System",sysLabel(sys)]);
+  const right=[["Quotation no.",q.ref||"-"],["Date",fmtD(q.q_date)]]; if(q.bom_ref) right.push(["BOM no.",q.bom_ref]); right.push(["Prepared by",q.created_by||"-"]);
+  const kv=(rows,x,w)=>{ let yy=y; doc.setFontSize(9.5); rows.forEach(([k,v])=>{ doc.setFont("helvetica","bold"); doc.text(k+":",x,yy); doc.setFont("helvetica","normal"); const vv=doc.splitTextToSize(String(v),w-28); doc.text(vv,x+28,yy); yy+=Math.max(1,vv.length)*4.6; }); return yy; };
+  y=Math.max(kv(left,L,112),kv(right,132,64))+3;
+  const Ls=qLines(q), T=qTotals(Ls), body=[]; let lastC=null, n=0;
+  Ls.forEach(l=>{ if(l.c!==lastC){ body.push([{content:l.c,colSpan:6,styles:{fillColor:[226,232,240],fontStyle:"bold",halign:"left"}}]); lastC=l.c; }
+    body.push([String(++n),l.d,pdfN(l.q),pdfM(l.r),gstPct(l.g)+"%",pdfM(qLineTotal(l))]); });
+  const foot=[["","Amount without GST","","","",pdfM(T.base)],["","GST","","","",pdfM(T.gst)],["","GRAND TOTAL (Rs.)","","","",pdfM(T.tot)]];
+  doc.autoTable({ startY:y, head:[["#","Item description","Qty","Rate without GST (Rs.)","GST %","Total (Rs.)"]], body, foot, theme:"grid", margin:{left:L,right:14}, showFoot:"lastPage",
+    styles:{font:"helvetica",fontSize:8.8,cellPadding:1.8,textColor:20,lineColor:[200,206,214]}, headStyles:{fillColor:[31,58,95],textColor:255,fontStyle:"bold"}, footStyles:{fillColor:[238,242,247],textColor:20,fontStyle:"bold"},
+    columnStyles:{0:{cellWidth:9,halign:"center"},2:{cellWidth:16,halign:"right"},3:{cellWidth:32,halign:"right"},4:{cellWidth:15,halign:"right"},5:{cellWidth:28,halign:"right"}},
+    didParseCell:d=>{ if(d.section!=="body"&&d.column.index>=2) d.cell.styles.halign="right"; } });
+  y=doc.lastAutoTable.finalY+6; if(y>255){ doc.addPage(); y=20; }
+  doc.setFont("helvetica","bold"); doc.setFontSize(9.5); doc.text(doc.splitTextToSize(`Amount in words: Rupees ${inWords(T.tot)} Only`,Rt-L),L,y); y+=7;
+  if(q.notes){ doc.setFont("helvetica","normal"); doc.setFontSize(9); const t=doc.splitTextToSize("Notes / terms: "+q.notes,Rt-L); doc.text(t,L,y); y+=t.length*4.2+3; }
+  let sy=Math.max(y+22,250); if(sy>272){ doc.addPage(); sy=40; }
+  doc.setFont("helvetica","normal"); doc.setFontSize(9); doc.setDrawColor(120);
+  doc.line(L+4,sy,L+60,sy); doc.text("Customer's acceptance",L+32,sy+5,{align:"center"});
+  doc.line(Rt-60,sy,Rt-4,sy); doc.text("For "+(name||"the company"),Rt-32,sy-14,{align:"center"}); doc.text("Authorised signatory",Rt-32,sy+5,{align:"center"});
+  const pages=doc.getNumberOfPages(); for(let i=1;i<=pages;i++){ doc.setPage(i); doc.setFontSize(7.5); doc.setTextColor(130); doc.text(`${name} · Quotation ${q.ref||""} · page ${i} of ${pages}`,W/2,290,{align:"center"}); doc.setTextColor(20); }
+  if(q.cancelled) stampCancelled(doc,q);
+  const fname=String(q.ref||"Quotation").replace(/[^A-Za-z0-9._-]+/g,"-")+".pdf"; doc.save(fname); toast("PDF downloaded: "+fname); }
 
 // ---------------- PDF documents (jsPDF, loaded on first use)
 let _pdfLib=null;
@@ -1114,6 +1357,7 @@ function vSetup(){
     ${fin.map(fid=>{ const f=itemById(fid); return `<div class="hint"><b>${f?esc(f.name):"?"}</b> — ${S.d.bom.filter(b=>b.finished_item_id===fid).map(b=>{const m=itemById(b.material_item_id);return `${fmtN(b.qty_per_unit)} × ${m?esc(m.name):"?"} <button class="x" onclick="delRow('bom',${b.id})">✕</button>`;}).join(" · ")}</div>`; }).join("")||'<p class="muted">No BOM yet.</p>'}
     <form class="row" onsubmit="addBom(event)"><select name="f" required><option value="">Finished item…</option>${itemOptions(null,i=>i.type!=="Material")}</select>
       <select name="m" required><option value="">Uses material/item…</option>${itemOptions()}</select><input name="q" type="number" step="any" min="0.001" placeholder="Qty per unit" required style="width:120px"><button class="b">Add line</button></form></div>
+  ${qmasterCard()}
   <div class="card"><h2>Import items from CSV</h2><p class="muted">Columns (header row required): <code>sku,name,category,type,unit,unit_cost,reorder_level,reorder_qty</code>. Existing SKUs are updated; new ones are added.</p>
     <div class="row"><input type="file" id="csvf" accept=".csv,text/csv"><button class="b" onclick="importItems()">Import</button><button class="b2" onclick="templateCsv()">Download template</button></div>
     <div class="row"><b>Opening stock:</b> <span class="muted">to load your current stock, add an <code>opening_qty</code> column and choose the location:</span> <select id="csvloc">${locOptions(null)}</select></div></div>
