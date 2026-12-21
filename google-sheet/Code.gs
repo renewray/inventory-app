@@ -19,10 +19,13 @@ var SHEET_ID = '';
 var TABLES = {
   locations:    { tab: 'Locations',    cols: ['id','name','created_at'] },
   vendors:      { tab: 'Vendors',      cols: ['id','name','contact','phone','email','lead_days','notes','created_at'] },
-  items:        { tab: 'Items',        cols: ['id','sku','name','category','type','unit','vendor_id','unit_cost','sell_price','reorder_level','reorder_qty','active','created_at'] },
+  items:        { tab: 'Items',        cols: ['id','sku','name','category','type','unit','vendor_id','unit_cost','sell_price','reorder_level','reorder_qty','active','created_at','details'] },
   bom:          { tab: 'BOM',          cols: ['id','finished_item_id','material_item_id','qty_per_unit','created_at'] },
   transactions: { tab: 'Transactions', cols: ['id','tx_date','type','item_id','location_id','to_location_id','qty','unit_price','unit_cost','discount','party','ref','reason','notes','batch_id','created_by','created_at','item_name','against','cancelled'] }
 };
+// Sheet header text for a column when it differs from the column key (matched case-insensitively).
+// Columns are found by their header, so columns can be inserted or moved in the Sheet without breaking anything.
+var HEADER_NAMES = { items: { details: 'Item Details' } };
 var NUM_COLS = ['id','lead_days','vendor_id','unit_cost','sell_price','reorder_level','reorder_qty','finished_item_id','material_item_id','qty_per_unit','item_id','location_id','to_location_id','qty','unit_price','discount'];
 var BOOL_COLS = ['active'];
 var UNIQUE = { items: 'sku', locations: 'name', vendors: 'name' };
@@ -250,13 +253,14 @@ function ensureSetup_() {
     if (!sh) {
       sh = ss.insertSheet(def.tab);
       var hdr = sh.getRange(1, 1, 1, def.cols.length);
-      hdr.setValues([def.cols]).setFontWeight('bold').setBackground('#1f3a5f').setFontColor('#ffffff');
+      hdr.setValues([def.cols.map(function (c) { return headerName_(t, c); })]).setFontWeight('bold').setBackground('#1f3a5f').setFontColor('#ffffff');
       sh.setFrozenRows(1);
     } else {
-      // add any new columns (e.g. item_name, against) to an existing tab's header row
-      var cur = sh.getRange(1, 1, 1, def.cols.length).getValues()[0];
-      def.cols.forEach(function (col, k) {
-        if (!String(cur[k]).trim()) sh.getRange(1, k + 1).setValue(col).setFontWeight('bold').setBackground('#1f3a5f').setFontColor('#ffffff');
+      // add any missing columns (e.g. item_name, against, Item Details) at the end of the header row
+      var map = colMap_(sh, t), next = sh.getLastColumn() + 1;
+      def.cols.forEach(function (col) {
+        if (map[col]) return;
+        sh.getRange(1, next++).setValue(headerName_(t, col)).setFontWeight('bold').setBackground('#1f3a5f').setFontColor('#ffffff');
       });
     }
   });
@@ -317,18 +321,32 @@ function sheet_(t) {
   return ss_().getSheetByName(TABLES[t].tab);
 }
 
+function headerName_(t, c) { return (HEADER_NAMES[t] || {})[c] || c; }
+
+// Column key → sheet column number (1-based), found by header text. Columns missing from the Sheet are left out.
+function colMap_(sh, t) {
+  var width = Math.max(sh.getLastColumn(), 1), map = {};
+  var hdr = sh.getRange(1, 1, 1, width).getValues()[0].map(function (h) { return String(h).trim().toLowerCase(); });
+  TABLES[t].cols.forEach(function (c) {
+    var k = hdr.indexOf(c.toLowerCase());
+    if (k < 0) k = hdr.indexOf(headerName_(t, c).toLowerCase());
+    if (k >= 0) map[c] = k + 1;
+  });
+  return map;
+}
+
 // Reads a tab → { sh, rows (objects), rowNums (sheet row of each) }
 function readTable_(t) {
   var sh = sheet_(t), cols = TABLES[t].cols, last = sh.getLastRow();
   var out = { sh: sh, rows: [], rowNums: [] };
   if (last < 2) return out;
-  var hdr = sh.getRange(1, 1, 1, cols.length).getValues()[0].map(function (h) { return String(h).trim(); });
-  var vals = sh.getRange(2, 1, last - 1, cols.length).getValues();
+  var map = colMap_(sh, t);
+  var vals = sh.getRange(2, 1, last - 1, Math.max(sh.getLastColumn(), 1)).getValues();
   var tz = ss_().getSpreadsheetTimeZone();
   for (var r = 0; r < vals.length; r++) {
     var o = {}, empty = true;
     for (var c = 0; c < cols.length; c++) {
-      var name = hdr[c] || cols[c], v = vals[r][c];
+      var name = cols[c], v = map[name] ? vals[r][map[name] - 1] : '';
       if (v instanceof Date) v = name === 'tx_date' ? Utilities.formatDate(v, tz, 'yyyy-MM-dd') : v.toISOString();
       if (v === '' || v === null) v = null;
       else if (NUM_COLS.indexOf(name) >= 0) { v = Number(v); if (isNaN(v)) v = null; }
@@ -343,25 +361,34 @@ function readTable_(t) {
   return out;
 }
 
+// Writes records into their columns (found by header). Other columns of the Sheet are not touched.
 function writeRows_(sh, t, recs, startRow) {
-  var cols = TABLES[t].cols;
-  var values = recs.map(function (rec) {
-    return cols.map(function (c) {
-      var v = rec[c];
-      if (v === undefined || v === null) return '';
-      if (BOOL_COLS.indexOf(c) >= 0) return !!v;
-      return v;
+  if (!recs.length) return;
+  var map = colMap_(sh, t);
+  var cols = TABLES[t].cols.filter(function (c) { return map[c]; }).sort(function (a, b) { return map[a] - map[b]; });
+  var runs = [];   // neighbouring columns are written together
+  cols.forEach(function (c) {
+    var run = runs[runs.length - 1];
+    if (run && map[c] === map[run[run.length - 1]] + 1) run.push(c); else runs.push([c]);
+  });
+  runs.forEach(function (run) {
+    var values = recs.map(function (rec) {
+      return run.map(function (c) {
+        var v = rec[c];
+        if (v === undefined || v === null) return '';
+        if (BOOL_COLS.indexOf(c) >= 0) return !!v;
+        return v;
+      });
     });
+    var formats = recs.map(function () {
+      return run.map(function (c) { return NUM_COLS.indexOf(c) >= 0 ? '0.###' : (BOOL_COLS.indexOf(c) >= 0 ? 'General' : '@'); });
+    });
+    var rng = sh.getRange(startRow, map[run[0]], recs.length, run.length);
+    rng.setNumberFormats(formats);   // text columns stay text (keeps SKU 001, dates as yyyy-mm-dd)
+    rng.setValues(values);
   });
-  var formats = recs.map(function () {
-    return cols.map(function (c) { return NUM_COLS.indexOf(c) >= 0 ? '0.###' : (BOOL_COLS.indexOf(c) >= 0 ? 'General' : '@'); });
-  });
-  var rng = sh.getRange(startRow, 1, recs.length, cols.length);
-  rng.setNumberFormats(formats);   // text columns stay text (keeps SKU 001, dates as yyyy-mm-dd)
-  rng.setValues(values);
 }
 
-// ---------------------------------------------------------------- validation
 function clean_(t, rec) {
   var out = {};
   TABLES[t].cols.forEach(function (c) {
@@ -481,7 +508,7 @@ function update_(t, id, patch) {
 // Cancel (instead of delete): the rows stay in the sheet, marked "Cancelled by … on …", and no longer count for stock.
 function cancel_(ids, note) {
   ids = ids.map(Number);
-  var t = readTable_('transactions'), col = TABLES.transactions.cols.indexOf('cancelled') + 1, hit = [];
+  var t = readTable_('transactions'), col = colMap_(t.sh, 'transactions').cancelled, hit = [];
   t.rows.forEach(function (r, k) { if (ids.indexOf(r.id) >= 0 && !r.cancelled) hit.push(k); });
   if (!hit.length) throw new Error('Nothing to cancel — it is already cancelled or was not found.');
   hit.forEach(function (k) { var r = t.rows[k];
