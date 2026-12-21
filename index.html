@@ -15,6 +15,7 @@
 body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;background:var(--bg);color:#1a202c;font-size:14px}
 header{background:var(--navy);color:#fff;padding:10px 16px;display:flex;align-items:center;gap:12px;position:sticky;top:0;z-index:20}
 header h1{font-size:17px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header .hlogo{flex:none;background:#fff;border-radius:8px;padding:3px 8px;display:block;box-sizing:content-box}
 header .who{font-size:12px;opacity:.85}
 header button{background:transparent;border:1px solid rgba(255,255,255,.5);color:#fff;padding:4px 10px;border-radius:6px;cursor:pointer}
 nav{background:#fff;border-bottom:1px solid var(--line);display:flex;overflow-x:auto;position:sticky;top:46px;z-index:19}
@@ -334,7 +335,53 @@ setInterval(()=>{ if(document.visibilityState==="visible") refreshNow(); },60000
 // Save/Add buttons: keep focus where it is on press, so the page doesn't jump (and swallow the click) when an input loses focus
 document.addEventListener("mousedown",e=>{ if(e.target.closest && e.target.closest(".savebar button,.addbtn")) e.preventDefault(); },true);
 document.addEventListener("focusout",()=>setTimeout(()=>{ if(S._stale && !typing()){ S._stale=false; render(); } },300));
-function render(){ const v={quote:vQuote,dash:vDash,entry:vEntry,items:vItems,locs:vLocs,reports:vReports,hist:vHist,setup:vSetup}[S.tab]; $("#app").innerHTML=shell(v()); after[S.tab]&&after[S.tab](); }
+// Animated RENEWRAY logo, top-left of the header: a small solar panel catches the sun's rays, they flash, and the logo appears.
+// Drawn on a canvas from the LOGO image (no extra file). Made once and moved into each new header, so it plays once per page load.
+let _hlogo=null;
+function placeLogo(){ const h=$("#app header"); if(!h) return; if(!_hlogo) _hlogo=logoAnim(); h.prepend(_hlogo); }
+function logoAnim(){
+  const VW=500, VH=140, CH=40, CW=Math.round(CH*VW/VH), dpr=Math.min(3,window.devicePixelRatio||1);
+  const c=document.createElement("canvas"); c.className="hlogo"; c.setAttribute("role","img"); c.setAttribute("aria-label","RENEWRAY");
+  c.style.width=CW+"px"; c.style.height=CH+"px"; c.width=Math.round(CW*dpr); c.height=Math.round(CH*dpr);
+  const g=c.getContext("2d"), img=new Image();
+  const ease=t=>{ t=Math.max(0,Math.min(1,t)); return t*t*(3-2*t); }, seg=(f,a,b)=>ease((f-a)/(b-a));
+  const lerp=(p,q,t)=>[p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t];
+  const SUN=[445,34], PC=[205,84], OR="240,120,33";
+  const P=(()=>{ const w=130,h=50,sk=30; return [[PC[0]-w/2+sk,PC[1]-h/2],[PC[0]+w/2+sk,PC[1]-h/2],[PC[0]+w/2,PC[1]+h/2],[PC[0]-w/2,PC[1]+h/2]]; })();
+  const hit=(fx,fy)=>lerp(lerp(P[0],P[1],.5+fx/2),lerp(P[3],P[2],.5+fx/2),fy);
+  const HITS=[[-.25,.4],[.15,.5],[.5,.45]];
+  function beam(a,b,t,w,al,col){ if(t<=0) return; if(t>1) al*=Math.max(0,1-(t-1)*1.6); if(al<=0) return;
+    const e=lerp(a,b,Math.min(1,t)), s0=t>1?lerp(a,b,Math.min(.98,.45+(t-1)*.5)):lerp(a,b,Math.min(1,Math.max(0,t-.55)));
+    const gr=g.createLinearGradient(s0[0],s0[1],e[0],e[1]); gr.addColorStop(0,`rgba(${col},0)`); gr.addColorStop(1,`rgba(${col},${al})`);
+    g.strokeStyle=gr; g.lineWidth=w; g.lineCap="round"; g.beginPath(); g.moveTo(...s0); g.lineTo(...e); g.stroke(); }
+  function spark(p,r,al){ if(al<=0) return; const rg=g.createRadialGradient(p[0],p[1],0,p[0],p[1],r); rg.addColorStop(0,`rgba(255,220,130,${al})`); rg.addColorStop(1,"rgba(255,220,130,0)");
+    g.fillStyle=rg; g.beginPath(); g.arc(p[0],p[1],r,0,7); g.fill(); g.strokeStyle=`rgba(255,255,255,${al})`; g.lineWidth=2; g.beginPath(); g.moveTo(p[0]-r,p[1]); g.lineTo(p[0]+r,p[1]); g.moveTo(p[0],p[1]-r); g.lineTo(p[0],p[1]+r); g.stroke(); }
+  function draw(f){
+    g.setTransform(c.width/VW,0,0,c.height/VH,0,0); g.clearRect(0,0,VW,VH); g.globalAlpha=1;
+    const sc=1-seg(f,52,62);
+    if(sc>0){ const sa=seg(f,0,10)*sc, pa=seg(f,2,12)*sc, glow=seg(f,32,50);
+      [[48,.12],[36,.2],[27,.32]].forEach(([r,a])=>{ g.fillStyle=`rgba(${OR},${a*sa})`; g.beginPath(); g.arc(SUN[0],SUN[1],r,0,7); g.fill(); });
+      g.fillStyle=`rgba(255,158,51,${sa})`; g.beginPath(); g.arc(SUN[0],SUN[1],19,0,7); g.fill();
+      g.strokeStyle=`rgba(${OR},${.8*sa})`; g.lineWidth=3; g.lineCap="round"; g.beginPath();
+      for(let k=0;k<10;k++){ const an=f*.04+k*Math.PI/5; g.moveTo(SUN[0]+25*Math.cos(an),SUN[1]+25*Math.sin(an)); g.lineTo(SUN[0]+33*Math.cos(an),SUN[1]+33*Math.sin(an)); } g.stroke();
+      g.strokeStyle=`rgba(140,148,158,${pa})`; g.lineWidth=4; g.beginPath(); g.moveTo(PC[0]-8,PC[1]+25); g.lineTo(PC[0]-16,PC[1]+50); g.moveTo(PC[0]+30,PC[1]+25); g.lineTo(PC[0]+38,PC[1]+50); g.moveTo(PC[0]-34,PC[1]+50); g.lineTo(PC[0]+56,PC[1]+50); g.stroke();
+      const gr=g.createLinearGradient(...P[0],...P[2]); gr.addColorStop(0,`rgba(${41+76*glow},${82+76*glow},${158+51*glow},${pa})`); gr.addColorStop(1,`rgba(${20+51*glow},${43+51*glow},${97+51*glow},${pa})`);
+      g.fillStyle=gr; g.beginPath(); g.moveTo(...P[0]); P.slice(1).forEach(q=>g.lineTo(...q)); g.closePath(); g.fill(); g.strokeStyle=`rgba(209,217,230,${pa})`; g.lineWidth=3; g.stroke();
+      g.strokeStyle=`rgba(217,230,255,${.55*pa})`; g.lineWidth=1.1; g.beginPath();
+      for(let i=1;i<6;i++){ g.moveTo(...lerp(P[0],P[1],i/6)); g.lineTo(...lerp(P[3],P[2],i/6)); } for(let j=1;j<3;j++){ g.moveTo(...lerp(P[0],P[3],j/3)); g.lineTo(...lerp(P[1],P[2],j/3)); } g.stroke();
+      HITS.forEach(([fx,fy],i)=>{ const hp=hit(fx,fy), st=12+i*4;
+        beam(SUN,hp,(f-st)/10,4,.9*sc,OR); beam(hp,[hp[0]-90,hp[1]-95],(f-st-10)/10,3,.75*sc,"255,199,89"); spark(hp,12,(1-Math.abs(f-st-11)/6)*sc); }); }
+    const fl=Math.max(0,1-Math.abs(f-56)/7);
+    if(fl>0){ const rg=g.createRadialGradient(PC[0]+40,PC[1]-20,0,PC[0]+40,PC[1]-20,300); rg.addColorStop(0,`rgba(255,230,178,${.95*fl})`); rg.addColorStop(.5,`rgba(255,247,230,${.7*fl})`); rg.addColorStop(1,"rgba(255,255,255,0)"); g.fillStyle=rg; g.fillRect(0,0,VW,VH); }
+    const la=seg(f,56,68);
+    if(la>0 && img.complete && img.naturalWidth){ const k=.9+.1*ease((f-56)/14), lw=VW*k, lh=lw*img.naturalHeight/img.naturalWidth;
+      g.globalAlpha=la; g.drawImage(img,(VW-lw)/2,(VH-lh)/2,lw,lh); g.globalAlpha=1;
+      const t=(f-70)/14; if(t>=0&&t<=1){ const x=-60+(VW+120)*t, sh=g.createLinearGradient(x-45,0,x+45,0); sh.addColorStop(0,"rgba(255,255,255,0)"); sh.addColorStop(.5,"rgba(255,255,255,.65)"); sh.addColorStop(1,"rgba(255,255,255,0)");
+        g.globalCompositeOperation="source-atop"; g.fillStyle=sh; g.fillRect(0,0,VW,VH); g.globalCompositeOperation="source-over"; } } }
+  const still=window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches;
+  img.onload=()=>{ if(still){ draw(100); return; } const t0=performance.now(); const tick=now=>{ const f=(now-t0)/50; draw(Math.min(f,100)); if(f<100) requestAnimationFrame(tick); }; requestAnimationFrame(tick); };
+  img.src=LOGO; return c; }
+function render(){ const v={quote:vQuote,dash:vDash,entry:vEntry,items:vItems,locs:vLocs,reports:vReports,hist:vHist,setup:vSetup}[S.tab]; $("#app").innerHTML=shell(v()); placeLogo(); after[S.tab]&&after[S.tab](); }
 const after={};
 
 // ---------------- dashboard
