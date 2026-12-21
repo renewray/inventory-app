@@ -67,7 +67,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .tg{display:inline-block;padding:2px 8px;border-radius:10px;font-size:11.5px;font-weight:600;background:#edf2f7;color:#4a5568;white-space:nowrap}
 .tg.g{background:#c6f6d5;color:#22543d}.tg.o{background:#feebc8;color:#7b341e}.tg.r{background:#fed7d7;color:#9b2c2c}.tg.b{background:#bee3f8;color:#2a4365}.tg.gr{background:#edf2f7;color:#718096}
 tr.newreq td{background:#fff5f5} tr.newreq td:first-child{box-shadow:inset 3px 0 0 #e53e3e}
-tr.skip td{opacity:.55} tr.cxl td{color:#a0aec0;background:#fcfcfd} tr.cxl td b{text-decoration:line-through} .cxlnote{font-size:11.5px;color:#c05621!important;white-space:normal} tr.sel td{background:#f7fafc} tr.detail>td{background:#f7fafc;padding:8px}
+.idet{font-size:12.5px;color:#2d3748;background:#f7fafc;border-left:3px solid #6b46c1;padding:4px 8px;margin:4px 0 2px;border-radius:4px;white-space:pre-line;font-weight:normal} tr.skip td{opacity:.55} tr.cxl td{color:#a0aec0;background:#fcfcfd} tr.cxl td b{text-decoration:line-through} .cxlnote{font-size:11.5px;color:#c05621!important;white-space:normal} tr.sel td{background:#f7fafc} tr.detail>td{background:#f7fafc;padding:8px}
 input.qin{width:90px;text-align:right;padding:6px 8px}
 .csvbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px;padding:8px 10px;border:1px dashed var(--line);border-radius:8px;background:#fafbfc}
 .filebtn{background:#fff;color:var(--navy);border:1px solid #cbd2dc;padding:5px 10px;border-radius:7px;font-size:12.5px;cursor:pointer;display:inline-flex;align-items:center;margin:0}
@@ -460,7 +460,7 @@ function vMulti(t){
     const have=(it.loc[H.location_id]||0); const q=num(l.qty);
     const st = !showStock ? "" : have>=need[l.item_id] ? tag(`✓ In stock · ${fmtN(have)}`,"g") : have>0 ? tag(`Partial · ${fmtN(have)} of ${fmtN(need[l.item_id])}`,"o") : tag("✗ No stock","r");
     const reqTxt = l.req!=null ? `<div class="muted">Requested (pending): ${fmtN(l.req)}</div>` : "";
-    return `<tr class="${t==="dc"&&q===0?"skip":""}"><td data-l="Item">${esc(it.name)}<div class="muted">${esc(it.sku)}${showStock||t==="purchase"?"":` · in stock at ${esc(locName(+H.location_id))}: ${fmtN(have)} ${esc(it.unit||"")}`}</div>${reqTxt}${t==="bom"?`<input class="rmk" placeholder="Remark (make, size, type…)" value="${esc(l.rm||"")}" onchange="mRm('${t}',${k},this.value)">`:""}</td>
+    return `<tr class="${t==="dc"&&q===0?"skip":""}"><td data-l="Item">${esc(it.name)}<div class="muted">${esc(it.sku)}${showStock||t==="purchase"?"":` · in stock at ${esc(locName(+H.location_id))}: ${fmtN(have)} ${esc(it.unit||"")}`}</div>${t==="bom"?itemDet(it):""}${reqTxt}${t==="bom"?`<input class="rmk" placeholder="Remark (make, size, type…)" value="${esc(l.rm||"")}" onchange="mRm('${t}',${k},this.value)">`:""}</td>
       <td data-l="${t==="dc"?"Give now":"Qty"}" class="n"><input class="qin" type="number" inputmode="decimal" min="0" step="any" value="${q}" onchange="mQty('${t}',${k},this.value)"> <span class="muted">${esc(it.unit||"")}</span></td>
       ${showStock?`<td data-l="Stock">${st}${t==="dc"&&q===0?' <span class="muted">· not giving now</span>':""}</td>`:""}
       ${R?`<td data-l="Rate" class="n">${fmtM2(l.rate)}</td><td data-l="Amount" class="n">${fmtM2(q*num(l.rate))}</td>`:""}
@@ -514,6 +514,8 @@ function vMulti(t){
       ${Ls.length?`<button class="b2" onclick="mClear('${t}')">Clear</button>`:""}</div>
   </div>${t==="bom"?pend:docList(t)}`;
 }
+// "Item Details" column of the Items tab, shown under the item name
+const itemDet = it => { const d=it&&String(it.details||it["Item Details"]||"").trim(); return d ? `<div class="idet">${esc(d)}</div>` : ""; };
 const tag = (s,c) => `<span class="tg ${c||""}">${esc(s)}</span>`;
 const canDC = () => MODE!=="gsheet-api" || S.role==="admin" || S.role==="manager";
 const roleLabel = r => ({admin:"Admin",manager:"Manager",staff:"Staff"})[r]||"Staff";
@@ -614,6 +616,7 @@ function mFromDoc(t,key){ if(!key) return; const M=DOC_META[t]; const g=docGroup
 function mHdrInput(t,e){ const H=mHdr(t), el=e.target; if(!el.name) return; const v=el.name==="location_id"?+el.value:el.value; if(H[el.name]===v) return; H[el.name]=v; if(el.name==="location_id") render(); }
 function mItemPicked(t,inp){ const it=findItemByLabel(inp.value); const h=$("#mhint"); if(!it){ h.textContent=""; return; }
   const H=mHdr(t); h.innerHTML=`${esc(it.name)} — stock ${S.d.locations.map(l=>`${esc(l.name)}: <b>${fmtN(it.loc[l.id]||0)}</b>`).join(" · ")} ${esc(it.unit||"")} ${pill(it.status)}`;
+  if(t==="bom") h.innerHTML+=itemDet(it);
   const r=$("#ml").rate; if(r && !r.value && num(it.unit_cost)) r.value=it.unit_cost; }
 async function mAdd(e,t){ e.preventDefault(); const f=e.target, it=findItemByLabel(f.item.value);
   const q=num(f.qty.value); if(!(q>0)) return toast("Enter a quantity",1);
