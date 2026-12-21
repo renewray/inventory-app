@@ -13,6 +13,13 @@ history with filters · import items and opening stock from CSV · export to CSV
   - Setting Active = No or changing a password signs that person out on every device. 5 wrong passwords lock that User ID for 15 minutes.
   - Every entry records the person's Name.
 - Connection: Apps Script project *Inventory App* (standalone, `SHEET_ID` set in Code.gs), deployment "API for GitHub app" — Execute as **Me**, access **Anyone**; URL in `config.js` → `GSHEET_API_URL`. After changing Code.gs: Deploy → Manage deployments → edit → Version: New version (URL stays the same).
+**Solar flow: BOM → Quotation → Approve → Delivery Challan**
+- **Rates:** Admin uploads the Solar Quotation *Master Sheet* as CSV in **Setup → Quotation rates** (saved in the *Quote Master* tab; uploading again replaces all rates).
+- **BOM Requisition:** choose Panel type + Panels / Structure / Inverter kW → **Load items**. Items and quantities come from Quote Master (panels, structure and inverter use their own kW, everything else the largest kW — same as the sheet). Lines whose name is not in the item list become NEW item requests; to link them, name the inventory item exactly like the Master Sheet description.
+- **Quotation** (Admin + Manager): **Create quotation** on a BOM. Rates and GST come from Quote Master, plus Civil / Transport / Charges lines. Qty, rate and GST can be changed; lines can be added or removed. Saved as QT-0001…, with PDF. Saved in the *Quotations* tab.
+- **Approve** when the customer agrees (Admin / Manager). Only then **Create DC** appears; the DC uses the quantities on the approved quotation. A Delivery Challan can't be made any other way.
+- Staff don't see rates or quotations.
+
 **Demo** (sample data, saved only in your browser): https://hunny352.github.io/inventory-app/?demo
 
 ## Choose where your team's data lives
